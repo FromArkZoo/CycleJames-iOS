@@ -255,8 +255,10 @@ Sun, cloud, snow on the ground, falling snow and how far one sees are all functi
 Nor are the shadows: the app draws them, from the sun's side, into maps that lie still on the ground (`AlpsSunMap`).
 
 Pipeline: `stelvio_fetch.py` (the province's 2.5 m DTM and DSM and its 2023 orthophoto, Copernicus GLO-30, OSM;
-into `.cache/stelvio`), then `stelvio_build.py`; textures, sky and tree models from `textures/bake_alps.py` and
-`textures/bake_sky_alps.py`. The gradients come from the DTM under the carriageway, smoothed over 14 m
+into `.cache/stelvio`), then `stelvio_build.py`. Rock, walls, ground, snow and tarmac come from CC0 photo scans:
+`textures/fetch_scans.py` downloads those in `textures/scans.json` (author, page, licence and checksum of each) into
+`.cache/scans`, and `textures/bake_scans.py` turns them into the app's textures. `textures/bake_alps.py` makes the
+plants and tree models, with leaves, grass and bark from the same scans, and `textures/bake_sky_alps.py` the sky. The gradients come from the DTM under the carriageway, smoothed over 14 m
 (sigma) with bridges, galleries and stray walls carried over.
 
 ## Pipeline-only data

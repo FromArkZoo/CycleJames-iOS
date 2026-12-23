@@ -2,12 +2,14 @@
 # requires-python = ">=3.10"
 # dependencies = ["numpy", "pillow", "scipy"]
 # ///
-"""Procedural ground and plants for the alpine world (the Stelvio). No photos, no downloaded assets.
+"""Plants for the alpine world (the Stelvio). (Its ground, rock, walls, snow and tarmac: bake_scans.py.)
 
-    uv run --script scripts/courses/textures/bake_alps.py [ground] [wall] [foliage] [trees]
+    python3 -I scripts/courses/textures/fetch_scans.py LeafSet024 Foliage001 Foliage002 Foliage003 pine_bark
+    uv run --script scripts/courses/textures/bake_alps.py [foliage] [trees]
 
-- cj_alps_{grass,rock,gravel,snow}.rgbz: tiling detail, R, G = normal, B = brightness about 0.5, A = height
-- cj_alps_wall.rgbz: 6.4 x 3.2 m of coursed masonry, the same four; the joints lie below 0.2 in A
+The leaves, the blades of grass, the grasses in seed and the bark are photographs, cut out of scanned sheets that are free of
+rights (CC0: see scans.json). The needles, the flowers and the trees' shapes are made here.
+
 - cj_alps_foliage.png: 4 x 4 sprites of 512 px (see SPRITES), straight alpha, colour carried past the edges
 - cj_alps_trees.bin: tree meshes of unit height, near and middle detail (see `save_trees`)
 - cj_alps_impostor.png: 8 x 2 pictures of those trees for the distance
@@ -25,9 +27,6 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy.ndimage import distance_transform_edt, gaussian_filter
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from texlib import fbm  # noqa: E402
-
 OUT = Path(__file__).resolve().parents[3] / "CycleJames" / "Resources" / "CourseTextures"
 SPRITES = ["spruce", "spruce2", "larch", "arolla", "mugo", "leaves", "grass", "flowers",
            "sedge", "bark", "spruceTop", "fern", "leaves2", "heath", "spruceHang", "larchHang"]
@@ -37,161 +36,6 @@ SPRUCE, LARCH, AROLLA, BROADLEAF, MUGO = range(5)
 def deflate(b):
     c = zlib.compressobj(9, zlib.DEFLATED, -15)
     return c.compress(b) + c.flush()
-
-
-# ---------------------------------------------------------------- ground
-
-def save_detail(name, h, lum, strength):
-    """h 0-1 tiling height, lum about 0.5."""
-    dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * strength
-    dy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * strength
-    k = 1 / np.sqrt(1 + dx * dx + dy * dy)
-    a = np.stack([-dx * k * 0.5 + 0.5, dy * k * 0.5 + 0.5, lum, h], -1)
-    a = np.round(np.clip(a, 0, 1) * 255).astype(np.uint8)
-    b = deflate(a.tobytes())
-    (OUT / f"{name}.rgbz").write_bytes(struct.pack("<II", a.shape[1], a.shape[0]) + b)
-    print(f"{name}: {len(b) / 1e6:.2f} MB, brightness {lum.mean():.3f} +- {lum.std():.3f}")
-
-
-def stones(n, count, sizes, r, base=None):
-    """Rounded-angular stones by a tiling power diagram: height and a value per stone."""
-    from scipy.spatial import cKDTree
-    pts = r.random((count, 2)) * n
-    off = np.array([(a, b) for a in (-n, 0, n) for b in (-n, 0, n)])
-    allp = np.concatenate([pts + o for o in off])
-    tree = cKDTree(allp)
-    y, x = np.mgrid[0:n, 0:n] + 0.5
-    warp = 3.0
-    wx = gaussian_filter(r.standard_normal((n, n)), 4, mode="wrap") * 4 * warp
-    wy = gaussian_filter(r.standard_normal((n, n)), 4, mode="wrap") * 4 * warp
-    d, k = tree.query(np.c_[(x + wx).ravel(), (y + wy).ravel()], k=2, workers=-1)
-    edge = (d[:, 1] - d[:, 0]).reshape(n, n)
-    ids = (k[:, 0] % count).reshape(n, n)
-    val = r.random(count)[ids]
-    tilt = r.normal(0, 1, (count, 2))[ids]
-    cx, cy = pts[ids, 0], pts[ids, 1]
-    lx = (x - cx + n / 2) % n - n / 2; ly = (y - cy + n / 2) % n - n / 2
-    scale = math.sqrt(n * n / count)
-    dome = np.clip(edge / (scale * 0.32), 0, 1) ** 0.55
-    h = dome * (0.6 + 0.4 * val) + dome * (tilt[..., 0] * lx + tilt[..., 1] * ly) / scale * 0.22
-    return h, val, dome
-
-
-def bake_ground():
-    r = np.random.default_rng(5)
-    n = 1024
-    # Grass, 2.4 m: thousands of blades laid over one another, each lit by how high it lies.
-    s = 2
-    im = Image.new("I;16", (n * s, n * s), 6000)
-    col = Image.new("L", (n * s, n * s), 78)
-    d, c = ImageDraw.Draw(im), ImageDraw.Draw(col)
-    clump = fbm(n, n, 7, 4, np.random.default_rng(8))
-    N = 52000
-    for q in range(N):
-        t = q / N
-        x, y = r.random(2) * n * s
-        L = r.uniform(16, 60) * s * (0.6 + 0.8 * clump[int(y / s) % n, int(x / s) % n])
-        a = r.uniform(0, 2 * math.pi)
-        bend = r.normal(0, 0.5)
-        pts = [(x + math.cos(a + bend * u) * L * u, y + math.sin(a + bend * u) * L * u) for u in (0, .35, .7, 1)]
-        hh = int(9000 + 46000 * t * (0.75 + 0.25 * r.random()))
-        g = int(np.clip(70 + 120 * t + r.normal(0, 26), 20, 250))
-        w = int(r.integers(2, 5))
-        for ox in (-n * s, 0, n * s):
-            for oy in (-n * s, 0, n * s):
-                if -120 < x + ox < n * s + 120 and -120 < y + oy < n * s + 120:
-                    p = [(u + ox, v + oy) for u, v in pts]
-                    d.line(p, fill=hh, width=w); c.line(p, fill=g, width=w)
-    h = np.asarray(im, np.float32).reshape(n, s, n, s).mean((1, 3)) / 65535
-    lum = np.asarray(col, np.float32).reshape(n, s, n, s).mean((1, 3)) / 255
-    lum = 0.5 + (lum - lum.mean()) * 1.05 + (clump - 0.5) * 0.18
-    save_detail("cj_alps_grass", h, lum, 5.0)
-    # Rock, 7 m: folded gneiss, jointed into slabs.
-    y, x = np.mgrid[0:n, 0:n] / n
-    w1, w2 = fbm(n, n, 4, 5, r), fbm(n, n, 5, 5, r)
-    beds = np.sin(2 * math.pi * (y * 14 + x * 3 + (w1 - .5) * 5.0)) * .5 + .5
-    fine = np.sin(2 * math.pi * (y * 53 + x * 11 + (w1 - .5) * 17 + (w2 - .5) * 4)) * .5 + .5
-    hs, val, dome = stones(n, 150, None, r)
-    hs2, val2, dome2 = stones(n, 1300, None, r)
-    rough = fbm(n, n, 24, 5, r, gain=.62)
-    h = .42 * hs + .16 * hs2 * dome + .16 * beds + .07 * fine + .30 * rough
-    h = (h - h.min()) / (h.max() - h.min())
-    lum = .5 + .20 * (rough - .5) + .16 * (val - .5) + .08 * (val2 - .5) + .10 * (beds - .5) - .26 * (1 - dome) ** 2 - .10 * (1 - dome2) ** 3
-    save_detail("cj_alps_rock", h, lum - lum.mean() + .5, 13.0)
-    # Gravel and scree, 3 m.
-    h1, v1, d1 = stones(n, 900, None, r)
-    h2, v2, d2 = stones(n, 7000, None, r)
-    pick = np.clip((fbm(n, n, 9, 4, r) - .47) * 9, 0, 1)
-    big = (v1 > .55) * np.clip(d1 * 1.4, 0, 1)
-    h = np.maximum(h2 * .45, h1 * big * (.35 + .65 * pick))
-    lum = .5 + np.where(h1 * big * (.35 + .65 * pick) > h2 * .45, (v1 - .75) * .7, (v2 - .5) * .42) - .22 * (1 - np.clip(h * 1.8, 0, 1))
-    lum = gaussian_filter(lum, .6, mode="wrap") + .10 * (fbm(n, n, 60, 3, r) - .5)
-    save_detail("cj_alps_gravel", np.clip(h, 0, 1), lum - lum.mean() + .5, 9.0)
-    # Snow, 5 m: soft drifts, wind crust and grain; A is a sparkle's threshold.
-    m = 512
-    drift = fbm(m, m, 4, 4, r, gain=.45)
-    yy, xx = np.mgrid[0:m, 0:m] / m
-    crust = np.sin(2 * math.pi * (yy * 9 + xx * 2 + (fbm(m, m, 5, 4, r) - .5) * 5)) * .5 + .5
-    h = .75 * drift + .10 * crust * fbm(m, m, 3, 3, r) + .05 * r.random((m, m))
-    lum = .5 + .10 * (drift - .5) + .05 * (r.random((m, m)) - .5)
-    dx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * 7; dy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * 7
-    a = np.stack([-dx * .5 + .5, dy * .5 + .5, lum, r.random((m, m))], -1)
-    a = np.round(np.clip(a, 0, 1) * 255).astype(np.uint8)
-    (OUT / "cj_alps_snow.rgbz").write_bytes(struct.pack("<II", m, m) + deflate(a.tobytes()))
-
-
-def bake_wall():
-    """The pass road's walls: squared blocks of gneiss and marble, their faces left rough from the chisel, in courses that
-    the masons let run a little uneven; mortar drawn back, here and there smeared over."""
-    r = np.random.default_rng(77)
-    W, H, mx = 2048, 1024, 320            # texels, and texels a metre
-    y, x = np.mgrid[0:H, 0:W].astype(np.float32)
-    # The joints wander: one warp for the whole wall.
-    wx = (fbm(H, W, 6, 4, r) - .5) * 26 + (fbm(H, W, 40, 3, r) - .5) * 9
-    wy = (fbm(H, W, 5, 4, r) - .5) * 34 + (fbm(H, W, 40, 3, r) - .5) * 9
-    X, Y = (x + wx) % W, (y + wy) % H
-    rows = []
-    while sum(rows) < H - 50: rows.append(r.uniform(.17, .34) * mx)
-    rows = np.array(rows) * H / sum(rows); tops = np.r_[0, np.cumsum(rows)]
-    edge = np.full((H, W), 1e9, np.float32); val = np.zeros((H, W), np.float32); hue = val.copy(); face = val.copy()
-    n1, n2 = fbm(H, W, 22, 5, r, gain=.6), fbm(H, W, 90, 3, r)
-    for k, h in enumerate(rows):
-        inrow = (Y >= tops[k]) & (Y < tops[k + 1])
-        cuts = [0.]
-        while cuts[-1] < W - 60: cuts.append(cuts[-1] + r.uniform(.9, 2.6) * h)
-        cuts = np.array(cuts) * W / cuts[-1]
-        shift = r.uniform(0, W)
-        U = (X + shift) % W
-        for a, b in zip(cuts, cuts[1:]):
-            two = r.random() < .22 and h > .24 * mx       # now and then two thin stones make up one height
-            halves = [(tops[k], tops[k] + h * r.uniform(.42, .58)), None] if two else [(tops[k], tops[k + 1])]
-            if two: halves[1] = (halves[0][1], tops[k + 1])
-            for lo, hi in halves:
-                m = inrow & (U >= a) & (U < b) & (Y >= lo) & (Y < hi)
-                if not m.any(): continue
-                u, v = U[m], Y[m]
-                cut = r.uniform(2, 9, 4)                 # corners knocked off
-                e = np.minimum(np.minimum(u - a, b - u), np.minimum(v - lo, hi - v))
-                for (cx, cy), c in zip(((a, lo), (b, lo), (a, hi), (b, hi)), cut):
-                    e = np.minimum(e, (np.abs(u - cx) + np.abs(v - cy) - c * 2.2) * .7)
-                edge[m] = e
-                val[m] = r.random(); hue[m] = r.random()
-                # A few broad planes meet in the face, as the pitching tool left them.
-                cu, cv = (u - (a + b) / 2) / (b - a), (v - (lo + hi) / 2) / (hi - lo)
-                f = np.full(u.shape, 9., np.float32)
-                for _ in range(int(r.integers(3, 6))):
-                    t = r.uniform(0, 2 * math.pi)
-                    f = np.minimum(f, r.uniform(.55, .9) - (cu * math.cos(t) + cv * math.sin(t)) * r.uniform(.2, 1.0))
-                face[m] = f
-    e = edge + (n2 - .5) * 7 + (n1 - .5) * 7
-    stone = np.clip((e - 1.6) / 9, 0, 1) ** .6
-    h = stone * (.42 + .34 * np.clip(face, 0, 1) + .34 * (n1 - .5) + .12 * (n2 - .5)) + (1 - stone) * (.10 + .10 * n2)
-    smear = np.clip((fbm(H, W, 8, 4, r) - .60) * 8, 0, 1) * np.clip(1 - e / 40, 0, 1)
-    h = h * (1 - smear * .5) + .26 * smear
-    lum = .5 + stone * ((val - .5) * .46 + (n1 - .5) * .34 + (n2 - .5) * .18 + (hue > .86) * .10) + (1 - stone) * (.05 + (n2 - .5) * .2)
-    lum -= .20 * np.exp(-((e - 1.6) / 4) ** 2)              # the dark line where stone and mortar part
-    h = np.clip(gaussian_filter(h, .7, mode="wrap"), 0, 1)
-    save_detail("cj_alps_wall", h, np.clip(lum - lum.mean() + .5, .02, .98), 11.0)
 
 
 # ---------------------------------------------------------------- sprites
@@ -326,71 +170,167 @@ def hanging(seed, col, tip, count, nl, step, width, long, gap=0.):
     return p.image()
 
 
+SCANS = Path(__file__).resolve().parents[1] / ".cache" / "scans"
+
+
+def cutouts(name, boxes):
+    """Plants out of a scanned sheet: colour as a share of the plant's own mean, and coverage. Boxes: x0, y0, x1, y1 of 1024."""
+    d = SCANS / name
+    if not d.exists():
+        raise SystemExit(f"{name} is missing: run fetch_scans.py")
+    c = np.asarray(Image.open(next(d.glob("*_Color.jpg"))).convert("RGB"), np.float32) / 255
+    a = np.asarray(Image.open(next(d.glob("*_Opacity.jpg"))).convert("L"), np.float32) / 255
+    out = []
+    for x0, y0, x1, y1 in boxes:
+        k, al = c[y0:y1, x0:x1], a[y0:y1, x0:x1]
+        # The sheet's own ground is kept out of the edges.
+        _, idx = distance_transform_edt(al < .9, return_indices=True)
+        k = k[idx[0], idx[1]]
+        mean = (k * al[..., None]).sum((0, 1)) / al.sum()
+        out.append((np.concatenate([k / mean, al[..., None]], -1).astype(np.float32), mean))
+    return out
+
+
+LEAVES = [(400, 4, 625, 330), (48, 7, 297, 335), (737, 7, 972, 331), (736, 348, 965, 677), (54, 353, 286, 671), (399, 361, 630, 676),
+          (392, 691, 630, 1015), (52, 692, 284, 1011), (734, 694, 965, 1016)]
+BLADES = [(150, 59, 190, 929), (210, 81, 301, 928), (35, 94, 97, 930), (345, 98, 388, 925), (420, 101, 504, 928), (744, 112, 803, 931),
+          (550, 115, 592, 933), (643, 145, 719, 932)]
+SEEDED = {"Foliage002": [(85, 155, 215, 993), (380, 105, 465, 985), (600, 138, 740, 966), (840, 82, 925, 974)],
+          "Foliage003": [(30, 160, 180, 770), (205, 200, 490, 770), (528, 200, 764, 770), (766, 180, 985, 790)]}
+
+
+class Paper:
+    """Cut-outs laid over one another on a 4x canvas, x to the right, y up, the unit square."""
+
+    def __init__(self):
+        self.a = np.zeros((S * SS, S * SS, 4), np.float32)      # colour times coverage, coverage
+
+    def lay(self, x0, y0, t, colour):
+        """`t`: colour share and coverage, its upper left corner at x0, y0 (canvas points)."""
+        n = S * SS
+        h, w = t.shape[:2]
+        u0, v0, u1, v1 = max(x0, 0), max(y0, 0), min(x0 + w, n), min(y0 + h, n)
+        if u1 <= u0 or v1 <= v0:
+            return
+        t = t[v0 - y0:v1 - y0, u0 - x0:u1 - x0]
+        al = t[..., 3:]
+        o = self.a[v0:v1, u0:u1]
+        o *= 1 - al
+        o[..., :3] += np.clip(t[..., :3] * colour, 0, 1) * al
+        o[..., 3:] += al
+
+    def leaf(self, im, x, y, turn, colour):
+        """`im`, a PIL picture as large as it is to be, its middle at x, y."""
+        r = im.rotate(math.degrees(turn), Image.BILINEAR, expand=True)
+        t = np.asarray(r, np.float32) / 255
+        t = np.concatenate([t[..., :3] * 2 / np.maximum(t[..., 3:], 1e-3), t[..., 3:]], -1)
+        self.lay(int(x * S * SS - r.width / 2), int((1 - y) * S * SS - r.height / 2), t, colour)
+
+    def blade(self, src, x, y, high, wide, lean, colour, foot=.60):
+        """`src` stood up at x, y and bent over by `lean` at its tip; `foot`: how dark it is at the ground."""
+        n = S * SS
+        H, W = max(int(high * n), 2), max(int(wide * n), 3)
+        t = np.stack([np.asarray(Image.fromarray(src[..., k], mode="F").resize((W, H), Image.LANCZOS)) for k in range(4)], -1)
+        t = np.clip(t, 0, 4)
+        u = 1 - (np.arange(H) + .5) / H
+        off = lean * u ** 1.8 * n
+        lo = int(math.floor(off.min()))
+        out = np.zeros((H, W + int(math.ceil(off.max())) - lo + 1, 4), np.float32)
+        k = np.floor(off - lo).astype(int)
+        cols = k[:, None] + np.arange(W)
+        t[..., :3] *= (foot + (1.02 - foot) * u ** .8)[:, None, None]
+        out[np.arange(H)[:, None], cols] = np.clip(t, 0, None) * np.array([1, 1, 1, 1], np.float32)
+        out[..., 3] = np.minimum(out[..., 3], 1)
+        self.lay(int(x * n - W / 2) + lo, int((1 - y) * n) - H, out, colour)
+
+    def picture(self):
+        a = self.a.reshape(S, SS, S, SS, 4).mean((1, 3))
+        al = a[..., 3:]
+        rgb = a[..., :3] / np.maximum(al, 1e-4)
+        _, idx = distance_transform_edt(al[..., 0] < .25, return_indices=True)
+        return np.concatenate([np.clip(rgb[idx[0], idx[1]], 0, 1), np.clip(al, 0, 1)], -1)
+
+    def over(self, pen):
+        """What a `Pen` drew, laid on top."""
+        t = np.asarray(pen.im, np.float32) / 255
+        self.a = self.a * (1 - t[..., 3:]) + np.concatenate([t[..., :3] * t[..., 3:], t[..., 3:]], -1)
+
+
 def leaf_cluster(seed, col, tip, count, size, twigs=16):
     """A spray of leaves: twigs that fork from the middle, leaves in bunches along them, the undermost dark."""
     r = np.random.default_rng(seed)
-    p = Pen()
+    p, pen = Paper(), Pen()
     ends = []
     for k in range(twigs):
         a = 2 * math.pi * (k + r.uniform(-.3, .3)) / twigs
         q = r.uniform(.26, .44)
         a2 = a + r.normal(0, .35)
         m = (.5 + math.cos(a) * q * .5, .5 + math.sin(a) * q * .5); e = (m[0] + math.cos(a2) * q * .5, m[1] + math.sin(a2) * q * .5)
-        p.line([(.5, .5), m, e], [.21, .17, .12], .0045)
+        pen.line([(.5, .5), m, e], [.21, .17, .12], .0045)
         ends.append((m, e))
+    p.over(pen)
+    # The nine leaves, each at a few sizes and turned more or less from the eye. (Colour times coverage, halved to fit 8 bits.)
+    stock = []
+    for t, _ in cutouts("LeafSet024", LEAVES):
+        for _ in range(5):
+            l = size * r.uniform(.70, 1.22) * S * SS
+            w, h = max(int(l * r.uniform(.40, .74)), 3), max(int(l), 4)
+            c = np.stack([np.asarray(Image.fromarray(t[..., k] * (t[..., 3] if k < 3 else 1), mode="F").resize((w, h), Image.LANCZOS)) for k in range(4)], -1)
+            c[..., :3] *= .5
+            stock.append(Image.fromarray(np.round(np.clip(c, 0, 1) * 255).astype(np.uint8), "RGBA"))
     for k in np.sort(r.random(count)):
         m, e = ends[r.integers(len(ends))]
         u = r.random() ** .62 * 2
         o, q, u = ((.5, .5), m, u) if u < 1 else (m, e, u - 1)
         x = o[0] + (q[0] - o[0]) * u + r.normal(0, .040); y = o[1] + (q[1] - o[1]) * u + r.normal(0, .040)
-        l = size * r.uniform(.65, 1.2); w = l * r.uniform(.42, .72); t = r.uniform(0, 2 * math.pi)
         c = [(u1 * (1 - k) + v1 * k) * (.42 + .70 * k) * r.uniform(.82, 1.18) for u1, v1 in zip(col, tip)]
         c[0] *= r.uniform(.9, 1.16)
-        ring = [(u1, math.sin(math.pi * u1 ** .8) * w / l * .5) for u1 in np.linspace(0, 1, 6)]
-        ring += [(u1, -v1) for u1, v1 in ring[::-1]]
-        ct, st = math.cos(t), math.sin(t)
-        p.blob([(x + (u1 * ct - v1 * st) * l, y + (u1 * st + v1 * ct) * l) for u1, v1 in ring], c)
-    return p.image()
+        p.leaf(stock[r.integers(len(stock))], x, y, r.uniform(0, 2 * math.pi), np.array(c, np.float32))
+    return p.picture()
 
 
-def grass_tuft(seed, cols, count, h, flowers=None, heads=0., blade=.0058, share=.10):
-    """Fine blades, the back ones darker; seed heads on some, small flowers at different heights."""
+def grass_tuft(seed, cols, count, h, flowers=None, heads=0., blade=.0098, share=.10, dry=0.):
+    """Blades, the back ones darker; grasses in seed among them, small flowers at different heights."""
     r = np.random.default_rng(seed)
-    p = Pen()
+    p, pen = Paper(), Pen()
+    blades = cutouts("Foliage001", BLADES)
+    seeded = [c for n, b in SEEDED.items() for c in cutouts(n, b)]
     fl = []
     for q in range(count):
         x = .5 + r.normal(0, .20); lean = r.normal(0, .15) + (x - .5) * .55
         hh = h * r.uniform(.35, 1.) * (1 - .7 * abs(x - .5))
         k = q / count
-        c = np.array(cols[r.integers(len(cols))]) * (.42 + .70 * k) * r.uniform(.82, 1.18)
-        pts = [(x + lean * u ** 1.8, .005 + hh * u) for u in np.linspace(0, 1, 7)]
-        w = blade * r.uniform(.7, 1.35)
-        for m in range(6):
-            p.line(pts[m:m + 2], c * (.60 + .08 * m), w * (1 - m / 7.5))
+        c = np.array(cols[r.integers(len(cols))]) * (.385 + .635 * k) * r.uniform(.84, 1.16)
+        t, _ = blades[r.integers(len(blades))]
+        t = t[:, ::-1] if r.random() < .5 else t
+        p.blade(t, x, .002, hh, blade * r.uniform(.7, 1.35) * t.shape[1] / 38, lean, c.astype(np.float32))
         if r.random() < heads:
-            t = pts[-1]
-            for u in np.linspace(0, 1, 9):
-                o = (t[0] + lean * .10 * u, t[1] + .07 * u)
-                p.line([o, (o[0] + r.normal(0, .010), o[1] + .012)], np.array([.56, .49, .31]) * r.uniform(.75, 1.15), .0042)
+            t, mean = seeded[r.integers(len(seeded))]
+            l = min(hh * 1.12, .97)
+            tone = mean * (1 - dry) + mean @ np.array([.3, .6, .1]) * np.array([1.18, 1.02, .66]) * dry
+            p.blade(t[:, ::-1] if r.random() < .5 else t, x, .002, l, l * t.shape[1] / t.shape[0] * .85, lean * .7,
+                    (tone * (.54 + .43 * k) * r.uniform(.85, 1.1)).astype(np.float32), .55)
         if flowers and r.random() < share:
-            fl.append((pts[-1], flowers[r.integers(len(flowers))]))
+            fl.append(((x + lean, .005 + hh), flowers[r.integers(len(flowers))]))
     for (x, y), col in fl:
         R = r.uniform(.009, .017); flat = r.uniform(.35, .8)
         for a in np.arange(8) / 8 * 2 * math.pi + r.random():
-            p.blob([(x, y), (x + R * math.cos(a - .32), y + R * flat * math.sin(a - .32)), (x + 1.15 * R * math.cos(a), y + 1.15 * R * flat * math.sin(a)),
-                    (x + R * math.cos(a + .32), y + R * flat * math.sin(a + .32))], np.array(col) * r.uniform(.78, 1.05))
-        p.blob([(x + .32 * R * math.cos(a), y + .32 * R * flat * math.sin(a)) for a in np.arange(8) / 8 * 6.28], (.80, .62, .16))
-    return p.image()
+            pen.blob([(x, y), (x + R * math.cos(a - .32), y + R * flat * math.sin(a - .32)), (x + 1.15 * R * math.cos(a), y + 1.15 * R * flat * math.sin(a)),
+                      (x + R * math.cos(a + .32), y + R * flat * math.sin(a + .32))], np.array(col) * r.uniform(.78, 1.05))
+        pen.blob([(x + .32 * R * math.cos(a), y + .32 * R * flat * math.sin(a)) for a in np.arange(8) / 8 * 6.28], (.80, .62, .16))
+    p.over(pen)
+    return p.picture()
 
 
-def bark(seed):
-    r = np.random.default_rng(seed)
-    f = fbm(S, S, 6, 5, r, aspect=4)
-    ridge = np.abs(np.sin((np.mgrid[0:S, 0:S][1] / S * 11 + (f - .5) * 6) * math.pi)) ** .6
-    g = fbm(S, S, 30, 4, r)
-    k = (.35 + .55 * ridge) * (.7 + .6 * g)
-    lichen = np.clip((fbm(S, S, 9, 4, r) - .58) * 7, 0, 1)[..., None]
-    c = k[..., None] * np.array([.47, .37, .29]) * (1 - .5 * lichen) + lichen * .5 * np.array([.52, .56, .47]) * (.6 + .5 * g[..., None])
+def bark(tone):
+    """A pine's, once round the trunk: it meets itself."""
+    d = SCANS / "pine_bark"
+    c = np.asarray(Image.open(d / "colour.jpg").convert("RGB").resize((S, S), Image.LANCZOS), np.float32) / 255
+    ao = np.asarray(Image.open(d / "ao.jpg").convert("L").resize((S, S), Image.LANCZOS), np.float32) / 255
+    l = c.mean(-1)
+    c = c / (gaussian_filter(l, S * .16, mode="wrap") / l.mean())[..., None]
+    c = c + (c.mean(-1, keepdims=True) - c) * .45
+    c = c / c.mean((0, 1)) * np.array(tone) * (.55 + .45 * ao / ao.mean())[..., None]
     return np.concatenate([np.clip(c, 0, 1), np.ones((S, S, 1))], -1).astype(np.float32)
 
 
@@ -403,15 +343,15 @@ def bake_foliage():
         mugo=tufts(8, (.11, .165, .08), (.24, .325, .145), 150, .072, .0036, .46),
         leaves=leaf_cluster(11, (.14, .205, .075), (.33, .43, .17), 1100, .046),
         leaves2=leaf_cluster(12, (.17, .23, .10), (.39, .47, .22), 1250, .040, twigs=19),
-        grass=grass_tuft(21, [(.265, .350, .120), (.31, .395, .145), (.36, .42, .175), (.45, .45, .25)], 260, .95, heads=.07),
+        grass=grass_tuft(21, [(.265, .350, .120), (.31, .395, .145), (.36, .42, .175), (.45, .45, .25)], 260, .95, heads=.03, blade=.0080),
         flowers=grass_tuft(22, [(.265, .350, .125), (.32, .405, .150), (.375, .43, .19)], 230, .85,
-                           flowers=[(.93, .92, .88), (.93, .92, .88), (.92, .74, .14), (.92, .74, .14), (.52, .38, .70), (.74, .36, .50)]),
-        sedge=grass_tuft(23, [(.48, .45, .26), (.39, .41, .21), (.57, .51, .33)], 230, .72, heads=.08),
+                           flowers=[(.93, .92, .88), (.93, .92, .88), (.92, .74, .14), (.92, .74, .14), (.52, .38, .70), (.74, .36, .50)], blade=.0078),
+        sedge=grass_tuft(23, [(.48, .45, .26), (.39, .41, .21), (.57, .51, .33)], 230, .72, heads=.05, dry=.6, blade=.0070),
         heath=leaf_cluster(24, (.16, .185, .095), (.36, .31, .21), 1300, .026, twigs=22),
         fern=conifer_branch(31, (.20, .31, .11), (.33, .44, .18), 24, .022, .0070, .0055, 0., nspread=(60, 80)),
         spruceHang=hanging(33, (.100, .145, .083), (.190, .255, .125), 11, .023, .0050, .0027, .86, gap=.08),
         larchHang=hanging(35, (.20, .28, .12), (.34, .43, .19), 10, .019, .0066, .0024, .50, gap=.15),
-        bark=bark(41))
+        bark=bark((.37, .31, .26)))
     top = Pen()
     r = np.random.default_rng(51)
     for q in range(11):
@@ -678,7 +618,7 @@ def bake_trees():
 
 
 if __name__ == "__main__":
-    for w in sys.argv[1:] or ["ground", "wall", "foliage", "trees"]:
+    for w in sys.argv[1:] or ["foliage", "trees"]:
         t0 = time.time()
-        {"ground": bake_ground, "wall": bake_wall, "foliage": bake_foliage, "trees": bake_trees}[w]()
+        {"foliage": bake_foliage, "trees": bake_trees}[w]()
         print(f"-- {w} {time.time() - t0:.0f} s", flush=True)

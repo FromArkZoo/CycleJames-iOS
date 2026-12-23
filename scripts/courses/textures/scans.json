@@ -1,0 +1,340 @@
+{
+ "castle_wall_slates": {
+  "title": "Castle Wall Slates",
+  "author": "Rob Tuytel",
+  "page": "https://polyhaven.com/a/castle_wall_slates",
+  "licence": "CC0",
+  "use": "road walls",
+  "metres": 2.5,
+  "files": [
+   {
+    "name": "colour.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/castle_wall_slates/castle_wall_slates_diff_2k.jpg",
+    "sha256": "89e1dce61cf53decf586bd123b9280365e447019ebedaf3b8e48663ab37eab30",
+    "bytes": 2381426
+   },
+   {
+    "name": "normal.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/castle_wall_slates/castle_wall_slates_nor_gl_2k.jpg",
+    "sha256": "ea6042cdb95576d9c2d67c7fa26e3648cca09d8d2fcaf4dfe7d6052a970d7b28",
+    "bytes": 4054865
+   },
+   {
+    "name": "ao.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/castle_wall_slates/castle_wall_slates_ao_2k.jpg",
+    "sha256": "dee95cf4b7f88c7a214e3a55163553c7552d804cdb3d11ec3ebc1079a71c6106",
+    "bytes": 1653941
+   },
+   {
+    "name": "height.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/castle_wall_slates/castle_wall_slates_disp_2k.jpg",
+    "sha256": "8200b67c07bbf0a1cc8ad29032832da46b1f0b8d904985ab133205f7020d35d2",
+    "bytes": 568574
+   }
+  ]
+ },
+ "marble_cliff_06": {
+  "title": "Marble Cliff 06",
+  "author": "Amal Kumar",
+  "page": "https://polyhaven.com/a/marble_cliff_06",
+  "licence": "CC0",
+  "use": "rock",
+  "metres": 8.14,
+  "files": [
+   {
+    "name": "colour.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/marble_cliff_06/marble_cliff_06_diff_2k.jpg",
+    "sha256": "3ba1b686726a8ca06e90851d7a773f66a7304cbb21eef4749c713a43c248dd2b",
+    "bytes": 3428856
+   },
+   {
+    "name": "normal.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/marble_cliff_06/marble_cliff_06_nor_gl_2k.jpg",
+    "sha256": "c9414d0a1a4ad28e434bc4ba4583e3bd6d73239b492f5d1c8bc8c2205b09fa02",
+    "bytes": 3327872
+   },
+   {
+    "name": "ao.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/marble_cliff_06/marble_cliff_06_ao_2k.jpg",
+    "sha256": "af49c0a98e27ee5cff7c62356c1dad526173d252578c924ccbda0e6dc5a8a987",
+    "bytes": 2305101
+   },
+   {
+    "name": "height.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/marble_cliff_06/marble_cliff_06_disp_2k.jpg",
+    "sha256": "dbcc76032673dd05c1d16636a3c75fe00c6fbc24229bf30a32134c44a9141198",
+    "bytes": 686081
+   }
+  ]
+ },
+ "rocks_ground_01": {
+  "title": "Rocks Ground 01",
+  "author": "Rob Tuytel",
+  "page": "https://polyhaven.com/a/rocks_ground_01",
+  "licence": "CC0",
+  "use": "gravel and scree",
+  "metres": 2.0,
+  "files": [
+   {
+    "name": "colour.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocks_ground_01/rocks_ground_01_diff_2k.jpg",
+    "sha256": "3397689c36be4fda00da2649fd81983fbcd6f5664189086a42ad404d6281bd48",
+    "bytes": 2654230
+   },
+   {
+    "name": "normal.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocks_ground_01/rocks_ground_01_nor_gl_2k.jpg",
+    "sha256": "5aec5c7e172b5c808c14756c2989632d55db8735d7d81da3c883645ad0324d7d",
+    "bytes": 5105349
+   },
+   {
+    "name": "ao.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocks_ground_01/rocks_ground_01_ao_2k.jpg",
+    "sha256": "314c9d703e37b4c5b16acf3eefbf24a9dbb7cbc39ac505b9b059f29137dbb19c",
+    "bytes": 1761895
+   },
+   {
+    "name": "height.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/rocks_ground_01/rocks_ground_01_disp_2k.jpg",
+    "sha256": "f1171caba3a4a1e465a4c5e05d2c3b49174918d611d8d1f12f9ade0f441fa913",
+    "bytes": 608333
+   }
+  ]
+ },
+ "aerial_grass_rock": {
+  "title": "Aerial Grass Rock",
+  "author": "Rob Tuytel",
+  "page": "https://polyhaven.com/a/aerial_grass_rock",
+  "licence": "CC0",
+  "use": "meadow",
+  "metres": 15.0,
+  "files": [
+   {
+    "name": "colour.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_grass_rock/aerial_grass_rock_diff_2k.jpg",
+    "sha256": "1a2ddfa4652adbe00447b940c40019d46f4b88245bc1b341cdf622c2110b7bc5",
+    "bytes": 2624635
+   },
+   {
+    "name": "normal.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_grass_rock/aerial_grass_rock_nor_gl_2k.jpg",
+    "sha256": "c6aa14b042ce243f93a6ca807f46a085711c23ad316b104578e92df7770ee285",
+    "bytes": 3799025
+   },
+   {
+    "name": "ao.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_grass_rock/aerial_grass_rock_ao_2k.jpg",
+    "sha256": "2eb11d2282c78126dff97697ae87a35ac5c1e2b7a3aa0b1c67473a0ae0621d03",
+    "bytes": 2162395
+   },
+   {
+    "name": "height.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_grass_rock/aerial_grass_rock_disp_2k.jpg",
+    "sha256": "402db9334208ac6b505e4aa955ee9564d04073e5507b49adfc84282c26181dc8",
+    "bytes": 530342
+   }
+  ]
+ },
+ "asphalt_04": {
+  "title": "Asphalt 04",
+  "author": "Jenelle van Heerden, Sergej Majboroda",
+  "page": "https://polyhaven.com/a/asphalt_04",
+  "licence": "CC0",
+  "use": "tarmac",
+  "metres": 4.04,
+  "files": [
+   {
+    "name": "colour.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_04/asphalt_04_diff_2k.jpg",
+    "sha256": "e02ac16d23ea97008c2507cf58bfad7c18a3b5933b5bdea14f7f90f33a784976",
+    "bytes": 3999385
+   },
+   {
+    "name": "normal.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_04/asphalt_04_nor_gl_2k.jpg",
+    "sha256": "16ab393a8e9135ff1f30545bc0bc46b7b7f79da8db881bcb0da22cd12d528257",
+    "bytes": 4581129
+   },
+   {
+    "name": "ao.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_04/asphalt_04_ao_2k.jpg",
+    "sha256": "ba98b9ec276e8eee68a5b01b411207f386471ac898bac641380f4f5a5ae7b6ce",
+    "bytes": 2143804
+   },
+   {
+    "name": "height.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_04/asphalt_04_disp_2k.jpg",
+    "sha256": "8cd3db77f2d618cb0c6ed46f043355541cc9e2b725fa335d10e0d2b0511f0aea",
+    "bytes": 1812846
+   }
+  ]
+ },
+ "aerial_asphalt_01": {
+  "title": "Aerial Asphalt 01",
+  "author": "Rob Tuytel",
+  "page": "https://polyhaven.com/a/aerial_asphalt_01",
+  "licence": "CC0",
+  "use": "tarmac",
+  "metres": 30.0,
+  "files": [
+   {
+    "name": "colour.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_asphalt_01/aerial_asphalt_01_diff_2k.jpg",
+    "sha256": "a85ce28b8e6ed90acb0234832969b27f5b73fe055a0d5b94f34fc2943d319fb5",
+    "bytes": 2802005
+   },
+   {
+    "name": "normal.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_asphalt_01/aerial_asphalt_01_nor_gl_2k.jpg",
+    "sha256": "cb7e5b75ff47ad672ab820f71b77566419b612e52e7791c5ed90a7fa27b71807",
+    "bytes": 2751902
+   },
+   {
+    "name": "ao.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_asphalt_01/aerial_asphalt_01_ao_2k.jpg",
+    "sha256": "fb9da6e73cbfca310032ee113389be2f084c4d28cd688f663952e4747d5532d0",
+    "bytes": 1929805
+   },
+   {
+    "name": "height.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/aerial_asphalt_01/aerial_asphalt_01_disp_2k.jpg",
+    "sha256": "33b633f9325fd444f00caeaa8755873f7d0e1013f04b719e8b25f32c36749ea6",
+    "bytes": 542594
+   }
+  ]
+ },
+ "Ground037": {
+  "title": "Ground 037",
+  "author": "ambientCG (Lennart Demes)",
+  "page": "https://ambientcg.com/a/Ground037",
+  "licence": "CC0",
+  "use": "turf",
+  "metres": 2.1,
+  "files": [
+   {
+    "name": "Ground037_1K-JPG.zip",
+    "url": "https://ambientcg.com/get?file=Ground037_1K-JPG.zip",
+    "sha256": "4e69db2b7251b1736fa70fe6fe4ab80d64bd220117dd5dd4c7caaead51c2574e",
+    "bytes": 10574958
+   }
+  ]
+ },
+ "Snow006": {
+  "title": "Snow 006",
+  "author": "ambientCG (Lennart Demes)",
+  "page": "https://ambientcg.com/a/Snow006",
+  "licence": "CC0",
+  "use": "snow",
+  "metres": 2.5,
+  "files": [
+   {
+    "name": "Snow006_1K-JPG.zip",
+    "url": "https://ambientcg.com/get?file=Snow006_1K-JPG.zip",
+    "sha256": "442ff74e547014523aaa7a4579ba6bf3e61992644e44a8cb539dd430cda1a321",
+    "bytes": 7620054
+   }
+  ]
+ },
+ "Asphalt031": {
+  "title": "Asphalt 031",
+  "author": "ambientCG (Lennart Demes)",
+  "page": "https://ambientcg.com/a/Asphalt031",
+  "licence": "CC0",
+  "use": "tarmac",
+  "metres": null,
+  "files": [
+   {
+    "name": "Asphalt031_1K-JPG.zip",
+    "url": "https://ambientcg.com/get?file=Asphalt031_1K-JPG.zip",
+    "sha256": "f98114b8fb083fc65925c3b4568b131e37c9a23357d432a16e59676dbc69f964",
+    "bytes": 8699189
+   }
+  ]
+ },
+ "LeafSet024": {
+  "title": "Leaf Set 024",
+  "author": "ambientCG (Lennart Demes)",
+  "page": "https://ambientcg.com/a/LeafSet024",
+  "licence": "CC0",
+  "use": "leaves",
+  "metres": 0.4,
+  "files": [
+   {
+    "name": "LeafSet024_1K-JPG.zip",
+    "url": "https://ambientcg.com/get?file=LeafSet024_1K-JPG.zip",
+    "sha256": "5038f0dfb53647b2eed16adb9043f530f82a4fde3321f91ae59df74ba2f7ace1",
+    "bytes": 4744373
+   }
+  ]
+ },
+ "Foliage001": {
+  "title": "Foliage 001",
+  "author": "ambientCG (Lennart Demes)",
+  "page": "https://ambientcg.com/a/Foliage001",
+  "licence": "CC0",
+  "use": "grass blades",
+  "metres": null,
+  "files": [
+   {
+    "name": "Foliage001_1K-JPG.zip",
+    "url": "https://ambientcg.com/get?file=Foliage001_1K-JPG.zip",
+    "sha256": "9d24074827b412adcf963b073943852a07324825df60796e85bb91e5d2aceee7",
+    "bytes": 3899839
+   }
+  ]
+ },
+ "Foliage002": {
+  "title": "Foliage 002",
+  "author": "ambientCG (Lennart Demes)",
+  "page": "https://ambientcg.com/a/Foliage002",
+  "licence": "CC0",
+  "use": "grasses in seed",
+  "metres": null,
+  "files": [
+   {
+    "name": "Foliage002_1K-JPG.zip",
+    "url": "https://ambientcg.com/get?file=Foliage002_1K-JPG.zip",
+    "sha256": "bdfc42d982a2b70699fb42427171253c4c233dfa424c29aa8e81d6bdca0da082",
+    "bytes": 3189459
+   }
+  ]
+ },
+ "Foliage003": {
+  "title": "Foliage 003",
+  "author": "ambientCG (Lennart Demes)",
+  "page": "https://ambientcg.com/a/Foliage003",
+  "licence": "CC0",
+  "use": "grasses in seed",
+  "metres": null,
+  "files": [
+   {
+    "name": "Foliage003_1K-JPG.zip",
+    "url": "https://ambientcg.com/get?file=Foliage003_1K-JPG.zip",
+    "sha256": "f31f8e3b57f4d967fc2fadf5fb9cf9ff7841554c6911caaa3d077cdfc392907e",
+    "bytes": 3211843
+   }
+  ]
+ },
+ "pine_bark": {
+  "title": "Pine Bark",
+  "author": "Dimitrios Savva",
+  "page": "https://polyhaven.com/a/pine_bark",
+  "licence": "CC0",
+  "use": "trunks",
+  "metres": 2.0,
+  "files": [
+   {
+    "name": "colour.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/pine_bark/pine_bark_diff_2k.jpg",
+    "sha256": "741f333ab9f8a0996d8a53905b5ac792fab77d7ccb8cac5fbaed8c99b9f6abd5",
+    "bytes": 3167561
+   },
+   {
+    "name": "ao.jpg",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/pine_bark/pine_bark_ao_2k.jpg",
+    "sha256": "c76f03e24de9f5bb826676b0c34bfa49e5d1ca240166a2811d2d3874d47d21bd",
+    "bytes": 2874296
+   }
+  ]
+ }
+}

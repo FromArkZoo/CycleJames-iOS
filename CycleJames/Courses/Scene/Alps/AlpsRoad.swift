@@ -26,7 +26,7 @@ final class AlpsRoad: @unchecked Sendable {
     /// By 16 m squares of the map, every station within a square's reach.
     private let posts: [SIMD2<Int32>: [Post]]
 
-    static let stone = SIMD3<Float>(0.235, 0.222, 0.200)
+    static let stone = SIMD3<Float>(0.172, 0.167, 0.156)
     static let concrete = SIMD3<Float>(0.36, 0.35, 0.33)
     static let steel = SIMD3<Float>(0.42, 0.44, 0.45)
     static let timber = SIMD3<Float>(0.13, 0.08, 0.05)

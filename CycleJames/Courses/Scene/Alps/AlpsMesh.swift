@@ -106,8 +106,11 @@ extension AlpsMesh {
         let mid = p.reduce(.zero, +) / Float(p.count)
         var n = SIMD3<Float>.zero
         for k in 1..<(p.count - 1) { n += simd_cross(p[k] - p[0], p[k + 1] - p[0]) }
-        // Turned over, it still starts along the same edge, so its courses run the same way.
-        face(simd_dot(n, mid - inside) >= 0 ? p : [p[1], p[0]] + p[2...].reversed(), stuff, colour, uv0: uv0)
+        if simd_dot(n, mid - inside) >= 0 { return face(p, stuff, colour, uv0: uv0) }
+        // Turned over, it still starts along the same edge, so its courses run the same way. A place along a wall or rail is counted
+        // backwards then, so that each piece goes on where the one beside it stops.
+        let start = uv0 == .zero ? uv0 : SIMD2(-uv0.x - simd_distance(p[0], p[1]), uv0.y)
+        face([p[1], p[0]] + p[2...].reversed(), stuff, colour, uv0: start)
     }
 
     /// A box from its centre and half axes (right-handed: ax x ay = az).
@@ -177,7 +180,8 @@ final class AlpsMaterials {
         let cap = config.quality == .battery ? 512 : 1024
         guard let grass = textures.metal("cj_alps_grass", srgb: false, cap: cap), let rock = textures.metal("cj_alps_rock", srgb: false, cap: cap),
               let gravel = textures.metal("cj_alps_gravel", srgb: false, cap: cap), let wall = textures.metal("cj_alps_wall", srgb: false, cap: cap * 2), let snow = textures.metal("cj_alps_snow", srgb: false),
-              let tar = textures.metal("cj_asphalt_fine_albedo", srgb: true), let tarDetail = textures.metal("cj_asphalt_fine_detail", srgb: false),
+              let wallColour = textures.metal("cj_alps_wall_colour", srgb: true), let coats = Self.coats(textures, device: device, skip: skip),
+              let tar = textures.metal("cj_alps_tar", srgb: false, cap: cap), let tarWear = textures.metal("cj_alps_tar_wear", srgb: false),
               let foliage = textures.metal("cj_alps_foliage", srgb: true, cap: 2048), let far = textures.metal("cj_alps_impostor", srgb: true, cap: 2048),
               let cube = textures.hdrCube("cj_sky_alp"),
               let midPhoto = AlpsPhotos.wide(bundle.directory.appendingPathComponent(alps.photoMid.file), device: device, skip: skip),
@@ -196,8 +200,8 @@ final class AlpsMaterials {
         }
         func makeGround(_ mode: Double) -> SCNMaterial {
             let m = Self.pbr()
-            m.shaderModifiers = AlpsShaders.lit([.geometry: AlpsShaders.groundGeometry, .surface: AlpsShaders.groundSurface, .fragment: AlpsShaders.fragment])
-            for (k, t) in [("noiseTex", noise), ("photoTex", midPhoto), ("farTex", farPhoto), ("rockTex", rock), ("snowTex", snow),
+            m.shaderModifiers = AlpsShaders.lit([.geometry: AlpsShaders.groundGeometry, .surface: AlpsShaders.groundSurface(wide: mode == 0), .fragment: AlpsShaders.fragment])
+            for (k, t) in [("noiseTex", noise), ("photoTex", midPhoto), mode == 0 ? ("farTex", farPhoto) : ("coatTex", coats), ("rockTex", rock), ("snowTex", snow),
                            // (The wide ground is never near enough for blades and pebbles: it has the mountains' relief there.)
                            ("grassTex", mode == 0 ? reliefMid : grass), ("gravelTex", mode == 0 ? reliefFar : gravel)] { m.setValue(P(t), forKey: k) }
             m.setValue(uv(alps.photoFar), forKey: "farUV")
@@ -212,12 +216,12 @@ final class AlpsMaterials {
 
         road = Self.pbr()
         road.shaderModifiers = AlpsShaders.lit([.geometry: AlpsShaders.roadGeometry, .surface: AlpsShaders.roadSurface, .fragment: AlpsShaders.fragment])
-        for (k, t) in [("noiseTex", noise), ("tarTex", tar), ("tarDetail", tarDetail), ("snowTex", snow)] { road.setValue(P(t), forKey: k) }
+        for (k, t) in [("noiseTex", noise), ("tarTex", tar), ("tarWear", tarWear), ("snowTex", snow)] { road.setValue(P(t), forKey: k) }
 
         built = Self.pbr()
         built.isDoubleSided = false
         built.shaderModifiers = AlpsShaders.lit([.geometry: AlpsShaders.builtGeometry, .surface: AlpsShaders.builtSurface, .fragment: AlpsShaders.fragment])
-        for (k, t) in [("noiseTex", noise), ("rockTex", rock), ("gravelTex", gravel), ("wallTex", wall)] { built.setValue(P(t), forKey: k) }
+        for (k, t) in [("noiseTex", noise), ("rockTex", rock), ("gravelTex", gravel), ("wallTex", wall), ("wallColour", wallColour), ("coatTex", coats)] { built.setValue(P(t), forKey: k) }
 
         sky = SCNMaterial()
         sky.lightingModel = .constant
@@ -276,6 +280,31 @@ final class AlpsMaterials {
         let c = faders[s]!.copy() as! SCNMaterial
         if s == .photo, let m { for k in ["photoTex", "photoUV"] { c.setValue(m.value(forKey: k), forKey: k) } }
         return c
+    }
+
+    /// The colours of the scanned ground, a layer each in `AlpsShaders.coatLib`'s order.
+    private static func coats(_ textures: WorldTextures, device: MTLDevice, skip: Int) -> MTLTexture? {
+        let names = ["grass", "meadow", "rock", "gravel"].map { "cj_alps_\($0)_colour" }
+        guard let queue = device.makeCommandQueue(), let cmd = queue.makeCommandBuffer(), let blit = cmd.makeBlitCommandEncoder() else { return nil }
+        var out: MTLTexture?
+        for (k, name) in names.enumerated() {
+            guard let image = textures.image(name), let one = textures.metal(image: image, srgb: true), one.mipmapLevelCount > skip else { blit.endEncoding(); return nil }
+            if out == nil {
+                let d = MTLTextureDescriptor()
+                d.textureType = .type2DArray
+                d.pixelFormat = one.pixelFormat
+                (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (one.width >> skip, one.height >> skip, names.count, one.mipmapLevelCount - skip)
+                d.usage = .shaderRead
+                d.storageMode = .private
+                out = device.makeTexture(descriptor: d)
+            }
+            guard let out, out.width == one.width >> skip, out.height == one.height >> skip, out.pixelFormat == one.pixelFormat else { blit.endEncoding(); return nil }
+            blit.copy(from: one, sourceSlice: 0, sourceLevel: skip, to: out, destinationSlice: k, destinationLevel: 0, sliceCount: 1, levelCount: out.mipmapLevelCount)
+        }
+        blit.endEncoding()
+        cmd.commit()
+        cmd.waitUntilCompleted()
+        return cmd.status == .completed ? out : nil
     }
 
     /// Value noise for `AlpsShaders.texLib`, 32 units a side and tiling: three octaves in red, the first alone in green.
