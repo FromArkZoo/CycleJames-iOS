@@ -110,16 +110,117 @@ enum AlpsShaders {
     out.own = float4(_geometry.texcoords[1], _geometry.texcoords[2]);
     """
 
+    /// The wide ground alone: the lie of the two pictures' land, and their colours.
+    private static let groundRelief = """
+    if (abs(photoMode) < 0.5) {
+        float2 a = wp.xz * photoUV.xy + photoUV.zw, b = wp.xz * farUV.xy + farUV.zw;
+        float2 ea = min(a, 1.0 - a), eb = min(b, 1.0 - b);
+        float inA = alS(0.0, 0.015, min(ea.x, ea.y)), inB = alS(0.0, 0.03, min(eb.x, eb.y));
+        float3 k = mix(gravelTex.sample(cl, b).rgb, grassTex.sample(cl, a).rgb, inA);
+        float2 h = k.rg * 2.0 - 1.0;
+        wn = normalize(mix(wn, float3(h.x, sqrt(max(1.0 - dot(h, h), 0.02)), h.y), max(inA, inB)));
+        stands = mix(0.5, k.b, max(inA, inB));
+    }
+    """
+    private static let groundPictures = """
+    {
+        float2 a = wp.xz * photoUV.xy + photoUV.zw, b = wp.xz * farUV.xy + farUV.zw;
+        float2 ea = min(a, 1.0 - a), eb = min(b, 1.0 - b);
+        float n0 = alFbm(wp.xz * 0.0013), n1 = alFbm(wp.xz * 0.011);
+        float hz = wp.y + (n0 - 0.5) * 380.0;
+        float3 made = mix(float3(0.085, 0.120, 0.045), float3(0.020, 0.036, 0.016), alS(0.96, 0.90, up + (n1 - 0.5) * 0.10) * (1.0 - alS(1950.0, 2250.0, hz)));
+        made = mix(made, float3(0.20, 0.185, 0.155), max(alS(2200.0, 2650.0, hz), alS(0.80, 0.62, up))) * (0.75 + 0.5 * n1);
+        float3 fr = mix(made, farTex.sample(cl, b).rgb, alS(0.0, 0.03, min(eb.x, eb.y)));
+        ph = mix(fr, photoTex.sample(cl, a).rgb, alS(0.0, 0.015, min(ea.x, ea.y)));
+    }
+    """
+
+    /// The near ground alone, as far as it goes: the thin and stony places of a pasture, 15 m of them and again at 70.
+    private static let groundMiddle = """
+    float past = (wGrass + 0.7 * wGravel) * (1.0 - alS(500.0, 1100.0, dist));
+    if (past > 0.02) {
+        float3 thin = mix(float3(1.0), alCoat(coatTex, wp.zx / 15.0 + 0.37, 1), 0.80);
+        thin *= mix(float3(1.0), alCoat(coatTex, float2(wp.x + wp.z, wp.z - wp.x) / 97.0, 1), 0.55);
+        ph *= mix(float3(1.0), thin, past);
+    }
+    """
+
+    /// The near ground alone: turf, rock and broken stone by eye's length.
+    private static let groundDetail = """
+    if (near > 0.01) {
+        float4 g1 = float4(0.5), s1 = g1, r1 = g1, r2 = g1;
+        float3 coat = float3(0.0), lean = float3(0.0);
+        if (wGrass > 0.02) {
+            float2 q = wp.xz / 2.4;
+            g1 = grassTex.sample(rp, q);
+            coat += wGrass * alCoat(coatTex, q, 0);
+            lean += float3(g1.r - 0.5, 0.0, 0.5 - g1.g) * (2.6 * wGrass);
+        }
+        if (wGravel > 0.02) {
+            float2 q = wp.xz / 2.0;
+            s1 = gravelTex.sample(rp, q);
+            coat += wGravel * alCoat(coatTex, q, 3) * (0.75 + 0.5 * gravelTex.sample(rp, wp.zx / 11.0 + 0.61).b);
+            lean += float3(s1.r - 0.5, 0.0, 0.5 - s1.g) * (2.0 * wGravel);
+        }
+        if (wRock > 0.02) {
+            // The picture stands upright on a face and lies flat on a floor. (8 m of cliff, and its own chips again up close.)
+            bool east = abs(wn.x) > abs(wn.z);
+            float2 side = float2(east ? wp.z : wp.x, -wp.y);
+            side += (float2(alNoise(side * 0.55), alNoise(side * 0.55 + 31.0)) - 0.5) * 0.7;
+            float3 along = east ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
+            float k = alS(0.86, 0.70, up);
+            float3 cr = float3(0.0), nr = float3(0.0);
+            r1 = float4(0.0);
+            if (k < 0.98) {
+                float4 t = rockTex.sample(rp, wp.xz / 8.1);
+                r1 += t * (1.0 - k); cr += alCoat(coatTex, wp.xz / 8.1, 2) * (1.0 - k);
+                nr += float3(t.r - 0.5, 0.0, 0.5 - t.g) * (1.0 - k);
+            }
+            if (k > 0.02) {
+                float4 t = rockTex.sample(rp, side / 8.1);
+                r1 += t * k; cr += alCoat(coatTex, side / 8.1, 2) * k;
+                nr += (along * (t.r - 0.5) + float3(0.0, t.g - 0.5, 0.0)) * k;
+            }
+            r2 = rockTex.sample(rp, side / 1.9 + 0.2);
+            nr += (along * (r2.r - 0.5) + float3(0.0, r2.g - 0.5, 0.0)) * 0.6;
+            // Beds, tilted, in light and dark.
+            float bed = alFbm(float2(side.x * 0.16 - side.y * 0.34, side.y * 2.1 + side.x * 0.55));
+            coat += wRock * cr * (0.70 + 0.60 * r2.b) * (0.80 + 0.40 * bed);
+            lean += nr * (2.4 * wRock);
+        }
+        float3 tint = mix(float3(1.0), mix(float3(1.13, 1.05, 0.72), float3(0.86, 1.06, 0.80), macro), wGrass * 0.6);
+        ph = mix(ph, ph * clamp(coat, 0.10, 3.2) * tint, near);
+        n = normalize(n + lean * near);
+        hgt = mix(0.5, g1.a * wGrass + s1.a * wGravel + r1.a * wRock, near);
+        occ = mix(1.0, 0.55 + 0.45 * alS(0.05, 0.5, hgt), near);
+    }
+    """
+
+    /// The colours of the scanned surfaces (bake_scans.py): turf, thin turf with stones, rock, broken stone, each as a share of
+    /// its own mean, to be laid over the colour the ground has there.
+    static let coatLib = """
+
+    #ifndef AL_COAT
+    #define AL_COAT
+    static inline float3 alCoat(texture2d_array<float> t, float2 uv, uint k) {
+        constexpr sampler rp(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
+        return t.sample(rp, uv, k).rgb * 4.0;
+    }
+    #endif
+
+    """
+
     /// `photoMode`: 1 its own tile in `photoTex`, 0 the wide pictures (`photoTex` the nearer), -1 the colour in its vertices.
     /// (SceneKit takes eight textures of ours a material, and no more: this has eight. So the wide ground, too far for blades and
-    /// pebbles, has the relief of the two pictures' land (`AlpsRelief`) in `grassTex` and `gravelTex`.)
-    static let groundSurface = texLib + sunLib + """
+    /// pebbles, has the relief of the two pictures' land (`AlpsRelief`) in `grassTex` and `gravelTex`; and the near ground,
+    /// which needs no far picture, has the scans' colours there: `coatTex`, see `AlpsMaterials.coats`.)
+    static func groundSurface(wide: Bool) -> String { texLib + sunLib + coatLib + """
 
     #pragma arguments
     \(sunArgs)
     texture2d<float> noiseTex;
     texture2d<float> photoTex;
-    texture2d<float> farTex;
+    \(wide ? "texture2d<float> farTex;" : "texture2d_array<float> coatTex;")
     texture2d<float> grassTex;
     texture2d<float> rockTex;
     texture2d<float> gravelTex;
@@ -135,31 +236,15 @@ enum AlpsShaders {
     float3 wn = normalize(in.wnrm);
     float dist = length(_surface.position);
     float stands = 0.5;
-    if (abs(photoMode) < 0.5) {
-        float2 a = wp.xz * photoUV.xy + photoUV.zw, b = wp.xz * farUV.xy + farUV.zw;
-        float2 ea = min(a, 1.0 - a), eb = min(b, 1.0 - b);
-        float inA = alS(0.0, 0.015, min(ea.x, ea.y)), inB = alS(0.0, 0.03, min(eb.x, eb.y));
-        float3 k = mix(gravelTex.sample(cl, b).rgb, grassTex.sample(cl, a).rgb, inA);
-        float2 h = k.rg * 2.0 - 1.0;
-        wn = normalize(mix(wn, float3(h.x, sqrt(max(1.0 - dot(h, h), 0.02)), h.y), max(inA, inB)));
-        stands = mix(0.5, k.b, max(inA, inB));
-    }
+    \(wide ? groundRelief : "")
     float up = wn.y;
     float3 ph;
     if (photoMode < -0.5) {
         ph = in.own.rgb;
     } else if (photoMode > 0.5) {
         ph = photoTex.sample(cl, wp.xz * photoUV.xy + photoUV.zw).rgb;
-    } else {
-        float2 a = wp.xz * photoUV.xy + photoUV.zw, b = wp.xz * farUV.xy + farUV.zw;
-        float2 ea = min(a, 1.0 - a), eb = min(b, 1.0 - b);
-        float n0 = alFbm(wp.xz * 0.0013), n1 = alFbm(wp.xz * 0.011);
-        float hz = wp.y + (n0 - 0.5) * 380.0;
-        float3 made = mix(float3(0.085, 0.120, 0.045), float3(0.020, 0.036, 0.016), alS(0.96, 0.90, up + (n1 - 0.5) * 0.10) * (1.0 - alS(1950.0, 2250.0, hz)));
-        made = mix(made, float3(0.20, 0.185, 0.155), max(alS(2200.0, 2650.0, hz), alS(0.80, 0.62, up))) * (0.75 + 0.5 * n1);
-        float3 fr = mix(made, farTex.sample(cl, b).rgb, alS(0.0, 0.03, min(eb.x, eb.y)));
-        ph = mix(fr, photoTex.sample(cl, a).rgb, alS(0.0, 0.015, min(ea.x, ea.y)));
     }
+    \(wide ? groundPictures : "")
     if (photoMode > -0.5) { ph = alClean(ph); }
     float lum = dot(ph, float3(0.2126, 0.7152, 0.0722));
     float green = alS(0.02, 0.16, (ph.g - max(ph.r * 0.94, ph.b)) / max(lum, 0.02));
@@ -173,7 +258,7 @@ enum AlpsShaders {
     float wRock = max(steep, alS(0.90, 0.72, up) * (1.0 - green));
     float wGrass = green * (1.0 - wRock);
     float wGravel = saturate(1.0 - wRock - wGrass);
-    float near = abs(photoMode) < 0.5 ? 0.0 : 1.0 - alS(detailReach * 0.35, detailReach, dist);
+    float near = \(wide ? "0.0" : "1.0 - alS(detailReach * 0.35, detailReach, dist)");
     // A cut bank shows earth and rock; the photo, taken from above, only its lip.
     if (steep > 0.01) {
         float3 bare = mix(float3(0.135, 0.118, 0.090), float3(0.205, 0.198, 0.180), alS(0.35, 0.65, alFbm(wp.xz * 0.21 + wp.y * 0.3)));
@@ -199,38 +284,17 @@ enum AlpsShaders {
         ph *= 1.0 + wGravel * far * ((m1 - 0.5) * 0.9 + (m2 - 0.5) * 0.9);
         ph = mix(ph, float3(0.060, 0.068, 0.034), wGravel * far * alS(0.56, 0.68, 0.55 * m1 + 0.45 * m2) * 0.60);
     }
-    if (mid * steep > 0.01) {
+    float ledge = mid * max(steep, max(wRock * 0.9, wGravel * 0.55));
+    if (ledge > 0.01) {
         // Rock keeps its detail far out: ledges tens of metres across.
-        float2 side = abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy;
+        bool east = abs(wn.x) > abs(wn.z);
+        float2 side = float2(east ? wp.z : wp.x, -wp.y);
         float4 r0 = rockTex.sample(rp, side / 31.0);
-        float k = (r0.b - 0.5) * 1.5 * steep * mid;
-        ph *= 1.0 + k;
-        n = normalize(n + (float3(r0.r - 0.5, 0.0, r0.g - 0.5)) * steep * mid * 0.9);
+        ph *= 1.0 + (r0.b - 0.5) * 2.1 * ledge;
+        n = normalize(n + (float3(east ? 0.0 : r0.r - 0.5, r0.g - 0.5, east ? r0.r - 0.5 : 0.0)) * ledge * 1.1);
     }
-    if (near > 0.01) {
-        float4 g1 = float4(0.5), g2 = g1, s1 = g1, s2 = g1, r1 = g1, r2 = g1;
-        float bed = 0.5;
-        if (wGrass > 0.02) { g1 = grassTex.sample(rp, wp.xz / 2.4); g2 = grassTex.sample(rp, wp.zx / 7.3 + 0.37); }
-        if (wGravel > 0.02) { s1 = gravelTex.sample(rp, wp.xz / 3.0); s2 = gravelTex.sample(rp, wp.zx / 11.0 + 0.61); }
-        if (wRock > 0.02) {
-            float2 side = abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy;
-            side += (float2(alNoise(side * 0.9), alNoise(side * 0.9 + 31.0)) - 0.5) * 0.9;
-            r1 = mix(rockTex.sample(rp, wp.xz / 6.0), rockTex.sample(rp, side / float2(7.5, 4.6)), alS(0.82, 0.6, up));
-            r2 = rockTex.sample(rp, side.yx / 1.7 + 0.2);
-            // Beds, tilted, in light and dark.
-            bed = alFbm(float2(side.x * 0.16 + side.y * 0.34, side.y * 2.1 - side.x * 0.55));
-        }
-        float bG = 1.0 + (g1.b - 0.5) * 1.35 + (g2.b - 0.5) * 0.9;
-        float bS = 1.0 + (s1.b - 0.5) * 1.5 + (s2.b - 0.5) * 0.8;
-        float bR = (1.0 + (r1.b - 0.5) * 1.5 + (r2.b - 0.5) * 1.2) * (0.62 + 0.76 * bed);
-        float b = wGrass * bG + wGravel * bS + wRock * bR;
-        float3 tint = mix(float3(1.0), mix(float3(1.13, 1.05, 0.72), float3(0.86, 1.06, 0.80), macro), wGrass * 0.6);
-        ph = mix(ph, ph * max(b, 0.12) * tint, near);
-        float2 nx = (g1.rg - 0.5) * (1.5 * wGrass) + (s1.rg - 0.5) * (1.7 * wGravel) + ((r1.rg - 0.5) * 1.8 + (r2.rg - 0.5) * 0.8) * wRock;
-        n = normalize(n + float3(nx.x, 0.0, -nx.y) * near);
-        hgt = mix(0.5, g1.a * wGrass + s1.a * wGravel + r1.a * wRock, near);
-        occ = mix(1.0, 0.55 + 0.45 * alS(0.05, 0.5, hgt), near);
-    }
+    \(wide ? "" : groundMiddle)
+    \(wide ? "" : groundDetail)
     // Snow.
     float sn = alFbm(wp.xz * 0.021);
     // The far terrain's facets are smoother than its cliffs: broken ground sheds snow by streaks and ribs.
@@ -261,7 +325,7 @@ enum AlpsShaders {
     float cover = (1.0 - 0.92 * alS(0.35, 0.75, crag)) * (wp.y < 1750.0 ? 0.0 : alSnow(wp.y, up, sn, saturate(0.75 - hgt * 0.8 + (macro - 0.5) * 0.7)));
     cover = max(cover, alS(0.03, 0.22, in.own.a));
     if (cover > 0.003) {
-        float4 w1 = snowTex.sample(rp, wp.xz / 5.0), w2 = snowTex.sample(rp, wp.zx / 21.0);
+        float4 w1 = snowTex.sample(rp, wp.xz / 2.5), w2 = snowTex.sample(rp, wp.zx / 21.0);
         float3 white = float3(0.80, 0.84, 0.89) * (0.90 + 0.20 * w2.b + (w1.b - 0.5) * 0.5 * near);
         float glint = step(0.9925, w1.a) * near * (1.0 - alStorm(wp.y));
         ph = mix(ph, white + glint, cover);
@@ -277,6 +341,7 @@ enum AlpsShaders {
     _surface.normal = normalize((scn_frame.viewTransform * float4(n, 0.0)).xyz);
     \(sunSurface())
     """
+    }
 
     // MARK: Road
 
@@ -300,7 +365,7 @@ enum AlpsShaders {
     \(sunArgs)
     texture2d<float> noiseTex;
     texture2d<float> tarTex;
-    texture2d<float> tarDetail;
+    texture2d<float> tarWear;
     texture2d<float> snowTex;
     #pragma body
     constexpr sampler rp(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
@@ -309,10 +374,11 @@ enum AlpsShaders {
     float dist = length(_surface.position);
     float x = in.lane.x, s = in.lane.y, hw = in.info.x;
     float near = 1.0 - alS(18.0, 70.0, dist);
-    float3 a = tarTex.sample(rp, wp.xz / 1.1).rgb;
-    float4 d = tarDetail.sample(rp, wp.xz / 1.1);
+    // Scans of worn tarmac (bake_scans.py `bake_road`): its grain, its stains and patches, its tyre marks and cracks.
+    float4 d = tarTex.sample(rp, wp.xz / 2.0);
+    float stain = tarWear.sample(rp, wp.zx / 4.0 + 0.3).r * 2.0, marks = tarWear.sample(rp, wp.xz / 30.0).g * 2.0;
     float n1 = alFbm(wp.xz * 0.35), n2 = alFbm(float2(x * 0.9, s * 0.035) + 3.0), n3 = alNoise(wp.xz * 2.7);
-    float3 c = a * float3(1.12, 1.10, 1.06) * (0.80 + 0.42 * n1) * (0.86 + 0.28 * n2);
+    float3 c = float3(0.0796, 0.0802, 0.0753) * max(1.0 + (d.b - 0.5) * 1.5, 0.2) * mix(1.0, stain, 0.62) * mix(1.0, marks, 0.7) * (0.88 + 0.24 * n1) * (0.90 + 0.20 * n2);
     // Two worn tracks each way, darker with rubber and polish; the edges greyer with dust.
     float ax = abs(x);
     float lane = hw * 0.5;
@@ -349,7 +415,7 @@ enum AlpsShaders {
     float paint = max(edge, dash) * wear;
     c = mix(c, float3(0.62, 0.62, 0.59) * (0.85 + 0.2 * d.a), paint * 0.92);
     float3 n = wn;
-    float2 nx = (d.rg - 0.5) * 2.0 * near;
+    float2 nx = (d.rg - 0.5) * 1.1 * near;
     n = normalize(n + float3(nx.x, 0.0, -nx.y) * 0.8);
     float rough = 0.86 - 0.08 * track;
     // Wet from the melting line up, with standing water in the tracks; then snow blown in from the sides.
@@ -405,7 +471,7 @@ enum AlpsShaders {
     """
 
     /// Materials: 0 plaster, 1 timber, 2 roof tiles, 3 rubble stone, 4 steel, 5 glass, 6 concrete, 7 paint, 8 bare rock.
-    static let builtSurface = texLib + sunLib + """
+    static let builtSurface = texLib + sunLib + coatLib + """
 
     #pragma arguments
     \(sunArgs)
@@ -413,6 +479,8 @@ enum AlpsShaders {
     texture2d<float> rockTex;
     texture2d<float> gravelTex;
     texture2d<float> wallTex;
+    texture2d<float> wallColour;
+    texture2d_array<float> coatTex;
     #pragma body
     constexpr sampler rp(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
     float3 wp = in.wpos;
@@ -451,26 +519,19 @@ enum AlpsShaders {
         c = mix(c, float3(0.16, 0.17, 0.10), alS(0.58, 0.8, grime) * 0.4);
         rough = 0.82;
     } else if (m == 3) {
-        // Coursed masonry (bake_alps.py `bake_wall`). The rows stand level however the road climbs; the picture's second
-        // half or its first by stretches of wall, so that no stone is met again too soon.
+        // Masonry in courses, from a scan (bake_scans.py `bake_wall`). The rows stand level however the road climbs.
         float2 q = float2(uv.x, -uv.y) / float2(6.4, 3.2);
         float4 r = wallTex.sample(rp, q);
         float deep = 1.0 - alS(14.0, 60.0, dist);
         hgt = r.a;
-        float joint = alS(0.30, 0.14, r.a);
         grime = alFbm(uv * 0.45);
-        // Each stone its own quarry: greys, some rusty, some bluish.
-        float h1 = alNoise(uv * float2(1.7, 3.1) + 5.0), h2 = alNoise(uv * float2(0.23, 0.6) + 40.0);
-        c *= mix(float3(1.06, 1.0, 0.90), float3(0.97, 1.0, 1.03), alS(0.25, 0.65, h1)) * (0.86 + 0.30 * h2);
-        c *= max(0.35 + 1.30 * r.b, 0.1);
-        c = mix(c, float3(0.255, 0.240, 0.212) * (0.55 + 0.9 * r.b), joint * 0.8);
-        // Rain has washed soot and lime down it; moss sits in the joints low down and in the damp.
+        c *= wallColour.sample(rp, q).rgb * 4.0 * (0.90 + 0.20 * alNoise(uv * float2(0.23, 0.6) + 40.0));
+        // Rain has washed soot and lime down it; moss sits low down and in the damp.
         float run = alFbm(float2(uv.x * 1.9, uv.y * 0.16));
-        c *= (0.74 + 0.44 * grime) * (1.0 - 0.34 * alS(0.52, 0.74, run));
-        c = mix(c, float3(0.30, 0.31, 0.27), alS(0.62, 0.78, alFbm(uv * 1.9 + 4.0)) * 0.40);
-        c = mix(c, float3(0.060, 0.075, 0.030), alS(0.55, 0.80, alFbm(uv * 0.8 + 17.0) + 0.12 * joint) * 0.55 * (1.0 - alS(2000.0, 2400.0, wp.y)));
-        n = normalize(n + (fT * (r.r - 0.5) + fB * (0.5 - r.g)) * 1.9 * near);
-        occ = mix(1.0, 0.45 + 0.75 * saturate(r.a * 1.6), near);
+        c *= (0.80 + 0.40 * grime) * (1.0 - 0.18 * alS(0.54, 0.78, run));
+        c = mix(c, float3(0.060, 0.075, 0.030), alS(0.60, 0.84, alFbm(uv * 0.8 + 17.0) + 0.16 * (0.5 - r.a)) * 0.45 * (1.0 - alS(2000.0, 2400.0, wp.y)));
+        n = normalize(n + (fT * (r.r - 0.5) + fB * (r.g - 0.5)) * 2.2 * near);
+        occ = mix(1.0, saturate(0.40 + 1.15 * r.b), near);
         // The stones' own shadows in the joints: is anything higher a little way towards the sun?
         if (deep > 0.02) {
             float3 l = float3(dot(AL_SUN, fT), dot(AL_SUN, fB), max(dot(AL_SUN, wn), 0.05));
@@ -480,7 +541,7 @@ enum AlpsShaders {
         }
     } else if (m == 4) {
         c *= 0.86 + 0.24 * grime; rough = 0.42; metal = 0.75;
-        if (uv.x > 0.2) {
+        if (abs(uv.x) > 0.2) {
             // The crash rail's rolled section: two ridges and the hollow between; a lapped joint with its bolts at every other post.
             float v = saturate((uv.y - 0.45) / 0.31), k = 1.0 - saturate(aw.y / 0.10);
             n = normalize(n - fB * sin(v * 12.566) * 1.15 * k);
@@ -498,8 +559,8 @@ enum AlpsShaders {
         c *= (0.72 + 0.46 * grime) * (1.0 + (g.b - 0.5) * 0.3 * near);
         c *= 1.0 - 0.30 * alS(0.5, 0.75, alFbm(float2(side.x * 1.6, side.y * 0.22)));
     } else if (m == 8) {
-        float4 r = mix(rockTex.sample(rp, side / 2.6), rockTex.sample(rp, side.yx / 0.9), 0.35);
-        c *= (1.0 + (r.b - 0.5) * 2.6) * (0.75 + 0.5 * grime);
+        float4 r = mix(rockTex.sample(rp, side / 3.2), rockTex.sample(rp, side.yx / 1.1), 0.35);
+        c *= clamp(alCoat(coatTex, side / 3.2, 2), 0.25, 1.8) * (0.70 + 0.60 * r.b) * (0.75 + 0.5 * grime);
         c = mix(c, float3(0.24, 0.25, 0.15), alS(0.55, 0.75, alFbm(side * 2.3)) * 0.35);
         n = normalize(n + float3(r.r - 0.5, 0.2 * (r.g - 0.5), r.g - 0.5) * 1.7 * near);
         hgt = r.a;
