@@ -307,6 +307,7 @@ struct CourseRideHUD: View {
                     metresLeft(climbStartS - controller.distanceM, to: "to the climb")
                 } else if controller.distanceToSummitM > 0 {
                     metresLeft(controller.distanceToSummitM, to: "to summit")
+                    hairpins
                 } else {
                     Text("Over the top")
                         .font(CJFont.bodyBold)
@@ -345,6 +346,7 @@ struct CourseRideHUD: View {
                     }
                 } else {
                     metresLeft(controller.distanceToSummitM, to: "to summit")
+                    hairpins
                     climbClock
                     ProgressView(value: min(max(controller.climbProgress, 0), 1))
                         .tint(CJColors.positionMarker)
@@ -369,6 +371,19 @@ struct CourseRideHUD: View {
             .foregroundStyle(Color.white.opacity(0.72))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
+    }
+
+    /// The bends still to come, where they are numbered down to the pass.
+    @ViewBuilder
+    private var hairpins: some View {
+        if controller.hairpinsLeft > 0 {
+            Label("\(controller.hairpinsLeft) hairpin\(controller.hairpinsLeft == 1 ? "" : "s") to go", systemImage: "arrow.uturn.up")
+                .font(.system(size: 11, weight: .heavy))
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(CJColors.positionMarker)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
     }
 
     /// The distance still to ride, in digits big enough to read at a glance

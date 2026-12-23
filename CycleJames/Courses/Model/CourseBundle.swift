@@ -95,7 +95,7 @@ struct CourseSummary: Identifiable, Hashable, Sendable {
     let climbEndS: Double
     let summitElevationM: Double
     let attribution: [String]
-    /// Route elevation sampled every ~5 m, for profile charts.
+    /// Route elevation sampled every ~5 m (at most some 500 points), for profile charts.
     let profile: [ProfilePoint]
     /// Steepest 10 m of the climb, when the course file has it.
     let climbMaxGradePct10m: Double?
@@ -159,11 +159,18 @@ struct CourseSummary: Identifiable, Hashable, Sendable {
         summitElevationM = course.stats.summitElevationM ?? (course.route.elev.max() ?? 0)
         attribution = course.attribution
         let r = course.route
-        let step = max(1, Int((5.0 / max(r.spacingM, 0.1)).rounded()))
+        // Every 5 m, or on a long climb as many points as a chart can show, each with the mean gradient round it.
+        let spacing = max(5.0, course.stats.totalLengthM / 500)
+        let step = max(1, Int((spacing / max(r.spacingM, 0.1)).rounded()))
         var pts: [ProfilePoint] = []
         var i = 0
         while i < r.s.count {
-            pts.append(ProfilePoint(s: r.s[i], elev: r.elev[i], gradePct: r.gradePct[i]))
+            var grade = r.gradePct[i]
+            if spacing > 5 {
+                let around = r.gradePct[max(i - step / 2, 0)...min(i + step / 2, r.s.count - 1)]
+                grade = around.reduce(0, +) / Double(around.count)
+            }
+            pts.append(ProfilePoint(s: r.s[i], elev: r.elev[i], gradePct: grade))
             i += step
         }
         if let last = r.s.indices.last, pts.last?.s != r.s[last] {
@@ -195,7 +202,7 @@ struct CourseSummary: Identifiable, Hashable, Sendable {
 
 /// The courses shipped in the app, in display order.
 enum CourseCatalog {
-    static let courseIDs = ["koppenberg", "oudekwaremont", "paterberg", "muur", "molenberg", "taaienberg", "poggio"]
+    static let courseIDs = ["koppenberg", "oudekwaremont", "paterberg", "muur", "molenberg", "taaienberg", "poggio", "stelvio"]
 
     static func summaries(bundle: Bundle = .main) -> [CourseSummary] {
         courseIDs.compactMap { id in

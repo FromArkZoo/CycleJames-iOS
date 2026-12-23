@@ -11,9 +11,11 @@ import simd
 /// to the rider was blocked.
 @MainActor
 enum CameraSweep {
-    static func run(world: CourseWorld, aspect: Float) async -> String {
+    /// `span`: the stretch to ride, the whole route when nil (too long to wait for on the Stelvio's 24 km).
+    static func run(world: CourseWorld, aspect: Float, span: ClosedRange<Double>? = nil) async -> String {
         let route = world.route
-        var out = ["Camera sweep, \(world.bundle.id), aspect \(aspect)", ""]
+        let from = min(max(span?.lowerBound ?? 0, 0), route.length), to = min(span?.upperBound ?? route.length, route.length)
+        var out = ["Camera sweep, \(world.bundle.id), s \(Int(from))-\(Int(to)), aspect \(aspect)", ""]
         let modes: [CameraMode?] = CameraMode.allCases + [nil]
         for mode in modes {
             let rig = CameraRig(world: world)
@@ -34,17 +36,17 @@ enum CameraSweep {
             }
             if mode != nil {
                 let dt = 1.0 / 30
-                var s = 0.0
+                var s = from
                 frame(s: s, running: true, dt: 0)
-                while s < route.length {
-                    s = min(s + 3.0 * dt, route.length)
+                while s < to {
+                    s = min(s + 3.0 * dt, to)
                     frame(s: s, running: true, dt: dt)
                     if frames % 300 == 0 { await Task.yield() }
                 }
             } else {
                 // Parked every 20 m for a full turn of the orbit.
-                var s = 0.0
-                while s <= route.length {
+                var s = from
+                while s <= to {
                     frame(s: s, running: false, dt: 0)
                     for _ in 0..<500 { frame(s: s, running: false, dt: 0.1) }
                     await Task.yield()

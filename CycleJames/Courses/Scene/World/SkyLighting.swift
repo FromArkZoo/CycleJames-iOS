@@ -241,7 +241,7 @@ enum SkyLighting {
         // calibration chart in WorldDebugShots), so the grade is just the
         // gentle contrast and saturation above.
         camera.colorGrading.contents = nil
-        if look.isRiviera, CoursePost.isAvailable {
+        if look.filmic, CoursePost.isAvailable {
             // The Riviera's look is `CoursePost`'s: here only the white
             // point its pass decodes, and nothing after SceneKit's curve
             // that the pass couldn't undo.
@@ -261,7 +261,7 @@ enum SkyLighting {
     /// threshold of 1 the sky within twenty degrees of the sun, as bright
     /// as sunlit paper, spread into a white sheet over half the frame.
     static func applyEffects(_ camera: SCNCamera, config: WorldConfig, look: WorldLook = .flanders) {
-        if config.bloom, look.isRiviera, CoursePost.isAvailable {
+        if config.bloom, look.filmic, CoursePost.isAvailable {
             camera.bloomIntensity = 0.22
             camera.bloomThreshold = 2.4
             camera.bloomBlurRadius = 9

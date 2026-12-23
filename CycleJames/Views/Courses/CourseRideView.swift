@@ -9,8 +9,8 @@ import UIKit
 struct CourseRideView: View {
     let plan: CourseRidePlan
 
-    init(courseID: String) {
-        plan = .single(courseID)
+    init(courseID: String, startS: Double = 0) {
+        plan = .single(courseID, startS: startS)
     }
 
     init(plan: CourseRidePlan) {

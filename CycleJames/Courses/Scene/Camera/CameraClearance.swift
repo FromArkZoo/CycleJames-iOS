@@ -35,6 +35,8 @@ final class CameraClearance: @unchecked Sendable {
     let route: CourseRoute
     private let near: HeightRaster
     private let far: HeightRaster?
+    /// The Stelvio's surveyed ground: its near raster has the forest's height on it, which is nothing to keep out of.
+    private let land: AlpsLand?
     private let shrubs: DiscGrid
     private let trunks: DiscGrid
     private let crowns: CrownGrid
@@ -49,8 +51,11 @@ final class CameraClearance: @unchecked Sendable {
         route = bundle.route
         near = bundle.terrainNear
         far = bundle.terrainFar
+        let land = bundle.course.alps.flatMap { try? AlpsLand(url: bundle.directory.appendingPathComponent($0.tiles)) }
+        self.land = land
         let terrainNear = bundle.terrainNear, terrainFar = bundle.terrainFar
         func ground(_ e: Double, _ n: Double) -> Float {
+            if let h = land?.height(Float(e), Float(-n)) { return h }
             if terrainNear.contains(east: e, north: n) {
                 let v = terrainNear.sample(east: e, north: n)
                 if !v.isNaN { return v }
@@ -185,8 +190,9 @@ final class CameraClearance: @unchecked Sendable {
 
     // MARK: Height field
 
-    /// Bare terrain from the near raster, else the far one; `nan` off both.
+    /// Bare terrain from the surveyed land where the course has it, else the near raster, else the far one; `nan` off them all.
     func terrain(east e: Double, north n: Double) -> Float {
+        if let h = land?.height(Float(e), Float(-n)) { return h }
         if near.contains(east: e, north: n) {
             let v = near.sample(east: e, north: n)
             if !v.isNaN { return v }

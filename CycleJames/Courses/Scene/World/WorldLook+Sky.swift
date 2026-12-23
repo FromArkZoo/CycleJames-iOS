@@ -55,13 +55,13 @@ extension WorldLook {
     /// sea horizon (the Riviera's sea reaches 62 km; from 160 m the earth's
     /// curve hides it beyond about 49 km). Depth precision near the camera
     /// is set by the near clip, so the longer reach costs nothing there.
-    var zFar: CGFloat { isRiviera ? 64_000 : 7000 }
+    var zFar: CGFloat { filmic ? 64_000 : 7000 }
 
     /// The sun's shadow penumbra (`SCNLight.shadowRadius`) above the
     /// battery tier. Flemish late-summer haze softens the edges; on the
     /// Riviera's dry air the sun's half-degree disc leaves them nearly
     /// hard (about 3 cm at 3 m from the wall, look.md section 2).
-    var shadowRadius: CGFloat { isRiviera ? 1.1 : 2.5 }
+    var shadowRadius: CGFloat { filmic ? 1.1 : 2.5 }
 
     /// The Riviera's land beyond the far grid's photo and its own sea
     /// (`TerrainBuilder.buildHorizon`, `SeaBuilder`) bends down with the

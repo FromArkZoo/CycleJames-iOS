@@ -22,8 +22,13 @@ enum CourseWorldBuilder {
     static func build(
         bundle: CourseBundle,
         quality: GraphicsQuality,
+        startS: Double = 0,
         progress: @escaping @Sendable (Double, String) -> Void = { _, _ in }
     ) async throws -> CourseWorld {
+        // A mountain road too long to build whole: streamed round the rider.
+        if let alps = bundle.course.alps {
+            return try await AlpsWorld.build(bundle: bundle, alps: alps, quality: quality, startS: startS, progress: progress)
+        }
         let started = CACurrentMediaTime()
         #if DEBUG
         WorldCrashLog.install()

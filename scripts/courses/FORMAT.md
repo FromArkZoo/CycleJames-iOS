@@ -12,7 +12,8 @@ pipeline needs live in `scripts/courses/pipeline/<course-id>/` instead (see
 
 - **Horizontal CRS:** one projected CRS per course, in metres: Belgian
   Lambert 72 (EPSG:31370) for the Flemish bergs, RDN2008 / UTM zone 32N with
-  east, north axes (EPSG:7791) for the Poggio. `course.json → origin` names it
+  east, north axes (EPSG:7791) for the Poggio, ETRS89 / UTM zone 32N
+  (EPSG:25832) for the Stelvio. `course.json → origin` names it
   (`origin.crs`; Lambert 72 when absent). Every file stores *local*
   coordinates: `east = E − origin E`, `north = N − origin N`, where the origin
   is `origin.lambert72` or `origin.projected`.
@@ -35,7 +36,8 @@ pipeline needs live in `scripts/courses/pipeline/<course-id>/` instead (see
 - **Direction of travel:** the route always runs in the direction it is raced
   (uphill for the Koppenberg, the Oude Kwaremont, the Paterberg, the Muur
   van Geraardsbergen, the Molenberg, the Taaienberg and the Poggio di
-  Sanremo, which then turns sharp left into the descent).
+  Sanremo, which then turns sharp left into the descent; the Stelvio from
+  Prato to the pass).
 
 ## `course.json`
 
@@ -214,6 +216,47 @@ counter-clockwise in (east, north).
   and its derived gardens ("residential") and terraced slopes last.
 - Optional fields and kinds an older build does not know are ignored by the
   app; every Flemish scenery.json is unchanged by them.
+
+## The alpine world
+
+A course whose `course.json` has an `alps` object (the Stelvio) is too long and too high to load whole: it is
+streamed round the rider from the files below (`CycleJames/Courses/Scene/Alps/`), and has none of the ortho,
+splat, canopy or height-map files the other courses have. `terrain.near`, `.far` and `.horizon` are as
+elsewhere, 10, 25 and 100 m a cell; the near one has the forest's canopy on it, so it is not the ground
+under trees. `scenery.json` holds only the houses near the road, for the camera to keep out of.
+
+Tiles are squares of `alps.tileM` (320 m): tile (i, j) runs from `i * tileM` east and `j * tileM` north, local.
+Numbers are little-endian. "Deflated" is raw deflate (zlib's -15).
+
+- **`alps.corridor`** `CJAC`, u32 length, then deflated: `CJAC`, u32 version, u32 n (stations, a metre apart, as
+  `route`); n x u8 structure (0 ground, 1 bridge, 2 gallery or tunnel); n x 2 sides (left, right) of 16 bytes:
+  u8 verge width dm, u8 edge (0 none, 1 crenellated parapet, 2 rail, 3 wall), u8 height of the wall holding the
+  bank above, dm, u8 pad, i16 foot of the road's own retaining wall, cm (negative), 5 x i16 ground over the road, cm,
+  at 0.15, 0.35, 0.6, 0.8 and 1 of the verge.
+- **`alps.tiles`** the land within reach of the road. `CJAT`, u32 version, u32 count; per tile i16 i, i16 j, u16
+  points a side (one cell of border all round), u16 cell dm (25 near the road, 50 beyond), f32 base, u32 offset,
+  u32 length; then deflated blobs of five byte planes: the height in cm over the base (second differences,
+  zig-zag, low, middle and high bytes), how far the drawn land is sunk, dm, and how far under the road's own
+  meshes the point is, 0-255. The app cuts the land along the verges' edges itself (`AlpsGround.stitch`).
+- **`alps.trees`** `CJAF`, u32 version, u32 count; per tile i16 i, i16 j, f32 base, u32 trees, u32 offset, u32
+  length; deflated records: u16 x and z from the north-west corner, 5 mm, u16 y over the base, cm, u8 height in
+  sixths of a metre, u8 species (0 spruce, 1 larch, 2 Arolla pine, 3 broadleaf, 4 dwarf pine) + 8 x seed.
+- **`alps.buildings`** `CJAB`, u32 version, u32 count; per tile i16 i, i16 j, f32 base, u32 vertices, u32
+  triangles, u32 offset, u32 length; deflated: 36 bytes a vertex, byte planes (f32 position, normal and uv, u8
+  colour as a square root, u8 stuff, `AlpsStuff`), then u32 indices.
+- **`alps.photoDir`** a HEIC a tile, with `photoGutterPx` of its neighbours round it. `photoMid` and `photoFar` are
+  single ASTC pictures (`CJAM`, u32 width, height, levels) of the wider land.
+- **`alps.sky`** u8 on `terrain.near`'s grid: the share of the sky each place sees.
+- **`alps.hairpins`** the numbered tornanti: `s`, `side` (1 to the right) and the height on the sign.
+- **`alps.onward`** the road past the end of the ride, a point a metre: drawn, never ridden, in no figure.
+
+Sun, cloud, snow on the ground, falling snow and how far one sees are all functions of altitude alone
+(`AlpsWeather`, whose numbers the shaders take over), so nothing of the weather is baked.
+
+Pipeline: `stelvio_fetch.py` (the province's 2.5 m DTM and DSM and its 2023 orthophoto, Copernicus GLO-30, OSM;
+into `.cache/stelvio`), then `stelvio_build.py`; textures, sky and tree models from `textures/bake_alps.py` and
+`textures/bake_sky_alps.py`. The gradients come from the DTM under the carriageway, smoothed over 14 m
+(sigma) with bridges, galleries and stray walls carried over.
 
 ## Pipeline-only data
 

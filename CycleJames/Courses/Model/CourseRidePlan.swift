@@ -7,19 +7,52 @@ struct CourseRidePlan: Hashable, Sendable {
     let courseIDs: [String]
     /// Easy riding between one climb's finish and the next one's start.
     var recoverySec: Double
+    /// Where on the first course the ride begins, metres along its route (`CourseStartPoint`).
+    let startS: Double
 
-    init(courseIDs: [String], recoverySec: Double = 0) {
+    init(courseIDs: [String], recoverySec: Double = 0, startS: Double = 0) {
         precondition(!courseIDs.isEmpty, "a ride climbs at least one course")
         self.courseIDs = courseIDs
         self.recoverySec = max(0, recoverySec)
+        self.startS = max(0, startS)
     }
 
-    static func single(_ courseID: String) -> CourseRidePlan {
-        CourseRidePlan(courseIDs: [courseID])
+    static func single(_ courseID: String, startS: Double = 0) -> CourseRidePlan {
+        CourseRidePlan(courseIDs: [courseID], startS: startS)
     }
 
     var isSeries: Bool { courseIDs.count > 1 }
     var legCount: Int { courseIDs.count }
+}
+
+/// A place a long climb can be started from: the bottom, or a village or landmark well up it, for a rider without two
+/// hours to spare. Only a ride from the bottom is timed (`ClimbTimer.isEligible`).
+struct CourseStartPoint: Hashable, Identifiable, Sendable {
+    let name: String
+    let s: Double
+    /// What is left of the climb from here.
+    let distanceM: Double
+    let gainM: Double
+
+    var id: Double { s }
+
+    /// Climbs shorter than this are ridden from the bottom.
+    static let longClimbM = 10_000.0
+    /// The least road between two starts, and between the last one and the summit.
+    static let spacingM = 8000.0, lastM = 5000.0
+
+    static func points(for summary: CourseSummary) -> [CourseStartPoint] {
+        guard summary.climbLengthM >= longClimbM else { return [] }
+        func point(_ name: String, _ s: Double) -> CourseStartPoint {
+            let from = max(s, summary.climbStartS)
+            return CourseStartPoint(name: name, s: s, distanceM: summary.climbEndS - from, gainM: summary.summitElevationM - summary.elevation(at: from))
+        }
+        var out = [point(summary.landmarks(kind: "climbStart").first?.name ?? "The bottom", 0)]
+        for mark in summary.landmarks where ["village", "landmark"].contains(mark.kind) {
+            if mark.s - (out.last?.s ?? 0) >= spacingM, summary.climbEndS - mark.s >= lastM { out.append(point(mark.name, mark.s)) }
+        }
+        return out.count > 1 ? out : []
+    }
 }
 
 /// The bergs ridden back to back: every shipped climb in race order, the

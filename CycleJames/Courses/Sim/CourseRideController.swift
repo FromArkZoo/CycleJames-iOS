@@ -88,6 +88,8 @@ final class CourseRideController: ObservableObject {
     @Published private(set) var climbElapsedSec: Double?
     /// Metres to the summit; 0 once past it.
     @Published private(set) var distanceToSummitM: Double = 0
+    /// The next numbered hairpin and how many are left with it, on a climb that counts them (the Stelvio's 48).
+    @Published private(set) var hairpinsLeft: Int = 0
     @Published private(set) var surfaceName: String = "asphalt"
     @Published private(set) var wattsPerKg: Double = 0
     @Published private(set) var result: CourseRideResult?
@@ -1016,7 +1018,7 @@ final class CourseRideController: ObservableObject {
     /// Back to the start line with every value zeroed.
     private func resetRide(now: CFTimeInterval) {
         let length = bundle?.route.length ?? 0
-        rideStartS = min(max(debugStartS, 0), max(0, length - 1))
+        rideStartS = min(max(debugStartS, plan?.startS ?? 0, 0), max(0, length - 1))
         physics = RidePhysics.State(distanceM: rideStartS, speedMps: 0)
         elapsed = 0; workJ = 0; gainM = 0
         rolling.reset()
@@ -1060,7 +1062,7 @@ final class CourseRideController: ObservableObject {
         trainerGradePct = bridge.lastSentGradePct
 
         guard let bundle else {
-            gradePct = 0; elevationM = 0; distanceToSummitM = 0; surfaceName = "asphalt"
+            gradePct = 0; elevationM = 0; distanceToSummitM = 0; hairpinsLeft = 0; surfaceName = "asphalt"
             climbElapsedSec = nil; climbProgress = 0; pbDeltaSec = nil
             return
         }
@@ -1070,6 +1072,8 @@ final class CourseRideController: ObservableObject {
         elevationM = recovering ? recoveryAltitude : route.elevation(at: s)
         surfaceName = recovering ? "asphalt" : route.surfaceName(at: s)
         distanceToSummitM = max(0, range.endS - s)
+        let left = bundle.course.alps?.hairpins.filter { $0.s > s }.count ?? 0
+        if left != hairpinsLeft { hairpinsLeft = left }
         climbProgress = range.lengthM > 0 ? min(max((s - range.startS) / range.lengthM, 0), 1) : 0
         climbElapsedSec = climb?.elapsed(at: elapsed)
         pbDeltaSec = personalBestDelta(at: s)

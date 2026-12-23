@@ -13,14 +13,19 @@ struct WorldLook: Sendable, Equatable {
     enum Region: String, Sendable {
         case flanders
         case riviera
+        /// The Stelvio: its own world (`AlpsWorld`), with the Riviera's camera.
+        case alps
     }
 
     var region: Region
 
     static let flanders = WorldLook(region: .flanders)
     static let riviera = WorldLook(region: .riviera)
+    static let alps = WorldLook(region: .alps)
 
     var isRiviera: Bool { region == .riviera }
+    /// Drawn through the camera response of `CoursePost`, at its real radiance.
+    var filmic: Bool { region != .flanders }
 
     #if DEBUG
     /// `-courseLook riviera`: draws any course as the Riviera (or
