@@ -150,6 +150,7 @@
 		70470608CC8C829D79C87FBB /* WorldMaterials+Plants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 142040D2F1BF1588DC8B7CE4 /* WorldMaterials+Plants.swift */; };
 		715274FFF8C133E5E4BE6870 /* ConnectSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCE48FE58DD4E72053AF9080 /* ConnectSheets.swift */; };
 		71989C6CF912369EE56D101B /* AlpsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A62EC63ABE49A8AD31A068F3 /* AlpsTests.swift */; };
+		71B9F752F9C610B7BDECFC04 /* RideDataFade.swift in Sources */ = {isa = PBXBuildFile; fileRef = 769AE30316BFD853B7CB02EE /* RideDataFade.swift */; };
 		73FC328A08693E0F0504462B /* MetricsGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = E73C60647CB27630AD8EA87F /* MetricsGrid.swift */; };
 		743FF29A0382690D17130F38 /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46E85FD69FDC5DCA3016DF56 /* HistoryView.swift */; };
 		7762E7528F97E2634CDA0FDB /* CourseRideSamplesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87FCF7874FB04FD2882CA10C /* CourseRideSamplesTests.swift */; };
@@ -238,6 +239,7 @@
 		BFDCF1CE90DC5D6BA98DF457 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D658811265D09659A8C1D3B /* CalendarView.swift */; };
 		C33909BD3EB73EB18E79C7E3 /* taaienberg_ortho_ground.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 304C8D4A463331459A7FE9F0 /* taaienberg_ortho_ground.jpg */; };
 		C339D19BC077595A7F71C48C /* HRManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD14DA6F0DFAE1F0B9B757B7 /* HRManager.swift */; };
+		C34D5209393312442D5F418A /* RideDataFadeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F990D867546470992220DFD3 /* RideDataFadeTests.swift */; };
 		C6AE3F3B74C20B7D4384C1CE /* koppenberg_splat.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = 7CB496886621B1E66038A3CE /* koppenberg_splat.rgbz */; };
 		C752E561ECCCA40EFA41463A /* CourseListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E60BA0B5131BABFFF94F0724 /* CourseListView.swift */; };
 		C7C430D85F47665A6F9C9AE6 /* WorldLightingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD478CD0D97E2A7A3C2FA75C /* WorldLightingTests.swift */; };
@@ -444,6 +446,7 @@
 		75673FB3006E493E4F2B8735 /* cj_asphalt_fine_albedo.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_asphalt_fine_albedo.jpg; sourceTree = "<group>"; };
 		75BDB0A7FF6B212AA6A019A0 /* VegetationBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VegetationBuilder.swift; sourceTree = "<group>"; };
 		768C9304952E6E9A246A2914 /* WorkoutsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutsView.swift; sourceTree = "<group>"; };
+		769AE30316BFD853B7CB02EE /* RideDataFade.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideDataFade.swift; sourceTree = "<group>"; };
 		76BCDE3557CCB3C5A7811AEF /* cj_skyenv_px.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_skyenv_px.jpg; sourceTree = "<group>"; };
 		774E07143BFA319D2C27BA74 /* cj_sky_py.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_sky_py.jpg; sourceTree = "<group>"; };
 		778E15CE958C063A7DBE4882 /* CourseRideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseRideView.swift; sourceTree = "<group>"; };
@@ -600,6 +603,7 @@
 		F82E9EF5F75072ED161477C6 /* Typography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Typography.swift; sourceTree = "<group>"; };
 		F8572753D202928A81E22F03 /* ScheduleForLaterSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleForLaterSheet.swift; sourceTree = "<group>"; };
 		F9139BBB64D0A0B7A74310F4 /* RideController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideController.swift; sourceTree = "<group>"; };
+		F990D867546470992220DFD3 /* RideDataFadeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideDataFadeTests.swift; sourceTree = "<group>"; };
 		FAD375A05174DE2D5316BF11 /* cj_alps_impostor.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = cj_alps_impostor.png; sourceTree = "<group>"; };
 		FC5FB03D6E6A513ACA3E5B98 /* SettStyleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettStyleTests.swift; sourceTree = "<group>"; };
 		FD14DA6F0DFAE1F0B9B757B7 /* HRManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HRManager.swift; sourceTree = "<group>"; };
@@ -1002,6 +1006,7 @@
 				62ADCB1C9A0612562F0EA65A /* IntensityReadoutTests.swift */,
 				5BA92A2BC40DFFA96A4FCA49 /* LightProfileTests.swift */,
 				E013CE6A3276A89C81289B5A /* ReviewPromptTests.swift */,
+				F990D867546470992220DFD3 /* RideDataFadeTests.swift */,
 				0CB2962BC5C9256A11E8BC5C /* RideModeTests.swift */,
 				4004D1FD9C82EF9D6FB71B22 /* RoadHairpinTests.swift */,
 				07A17616EF26F6C55FF5CC6F /* RoadsideRivieraTests.swift */,
@@ -1032,6 +1037,7 @@
 				778E15CE958C063A7DBE4882 /* CourseRideView.swift */,
 				DBCB79DE3C80C688C91B5D26 /* CourseStyle.swift */,
 				DAC40FFADE283784AD6ACD2C /* GearBadge.swift */,
+				769AE30316BFD853B7CB02EE /* RideDataFade.swift */,
 			);
 			path = Courses;
 			sourceTree = "<group>";
@@ -1366,6 +1372,7 @@
 				02EBCFAC3216A2C65DCED706 /* IntensityReadoutTests.swift in Sources */,
 				43035AE165B8E13DFBEE5E43 /* LightProfileTests.swift in Sources */,
 				8209DFD43F6B36F532D762D3 /* ReviewPromptTests.swift in Sources */,
+				C34D5209393312442D5F418A /* RideDataFadeTests.swift in Sources */,
 				D0E27D29FCAFBA75FE10BE25 /* RideModeTests.swift in Sources */,
 				906275F3F1234D22C9876224 /* RoadHairpinTests.swift in Sources */,
 				FE0C4A73091B26611C7BB767 /* RoadsideRivieraTests.swift in Sources */,
@@ -1466,6 +1473,7 @@
 				0E410A7BD79EFC41BDA817CC /* PowerMetrics.swift in Sources */,
 				FE55E1C2D4D33E0BAC9BD566 /* ReschedulePickerSheet.swift in Sources */,
 				D0FA5813754BAE3C2D088A73 /* RideController.swift in Sources */,
+				71B9F752F9C610B7BDECFC04 /* RideDataFade.swift in Sources */,
 				CACF3E52F4A97BD7DE4C0027 /* RidePhysics.swift in Sources */,
 				FFCDA543FC7F02481025181B /* RideRecorder.swift in Sources */,
 				C87C9C9AC44A719CDF267D45 /* RideSessionModel.swift in Sources */,

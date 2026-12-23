@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Rider weight, bike weight, trainer difficulty, Wattbike gears and graphics
-/// quality for 3D course rides. Shown in Settings and as shortcuts on each
+/// Rider weight, bike weight, trainer difficulty, Wattbike gears, hidden ride
+/// data and graphics quality for 3D course rides. Shown in Settings and as shortcuts on each
 /// course page; both write the same `AppSettings` keys.
 struct CourseRideSettingsControls: View {
     @AppStorage(SettingsKeys.riderWeightKg) private var riderWeightKg: Double = AppSettings.defaultRiderWeightKg
@@ -9,6 +9,7 @@ struct CourseRideSettingsControls: View {
     @AppStorage(SettingsKeys.trainerDifficultyPct) private var difficultyPct: Int = AppSettings.defaultTrainerDifficultyPct
     @AppStorage(SettingsKeys.wattbikeGearCount) private var wattbikeGears: Int = AppSettings.defaultWattbikeGearCount
     @AppStorage(SettingsKeys.graphicsQuality) private var graphicsQuality: String = "auto"
+    @AppStorage(SettingsKeys.hidesRideData) private var hidesRideData = false
 
     var showsBikeWeight: Bool = true
 
@@ -73,6 +74,21 @@ struct CourseRideSettingsControls: View {
                     .frame(width: 150)
                 }
                 Text("Match the gearing chosen in Wattbike Hub, so the gear badge's ladder tops out at your hardest gear.")
+                    .font(CJFont.caption)
+                    .foregroundStyle(CJColors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Divider().overlay(CJColors.border)
+
+            VStack(alignment: .leading, spacing: CJSpacing.xs) {
+                Toggle(isOn: $hidesRideData) {
+                    Text("Hide ride data")
+                        .font(CJFont.body)
+                        .foregroundStyle(CJColors.textPrimary)
+                }
+                .tint(CJColors.accent)
+                Text("Just you and the road: the numbers and buttons fade away while you ride. Touch the screen to see them for \(Int(RideDataFade.showSeconds)) seconds.")
                     .font(CJFont.caption)
                     .foregroundStyle(CJColors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

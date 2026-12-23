@@ -31,6 +31,11 @@ struct CourseRideHUD: View {
     @State private var hadTrainer = false
     /// Measured HUD edges, kept per layout so a rotation can't mix the two.
     @State private var cover = HUDCover()
+    /// "Hide ride data": everything here fades away until the screen is touched.
+    @AppStorage(SettingsKeys.hidesRideData) private var hidesRideData = false
+    @StateObject private var fade = RideDataFade()
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
 
     private var landscape: Bool { verticalSizeClass == .compact }
     private var phase: CourseRideController.Phase { controller.phase }
@@ -39,10 +44,33 @@ struct CourseRideHUD: View {
         hadTrainer && !controller.trainerConnected && (phase == .riding || phase == .paused)
     }
 
+    private var dataFades: Bool {
+        RideDataFade.fades(setting: hidesRideData, phase: phase, trainerDropped: showTrainerDropped, assisted: voiceOver || switchControl)
+    }
+    /// Never hidden once the ride is paused or over, even for the frame before `fade` hears of it.
+    private var dataShown: Bool { fade.shown || !dataFades }
+
     var body: some View {
-        Group {
-            if landscape { landscapeLayout } else { portraitLayout }
+        ZStack {
+            if dataFades {
+                // The whole screen, for the touch.
+                Color.clear.contentShape(Rectangle()).ignoresSafeArea()
+            }
+            Group {
+                if landscape { landscapeLayout } else { portraitLayout }
+            }
+            // Only the opacity changes: the panels keep their place, so the
+            // camera's framing holds still as they come and go. Hidden buttons
+            // take no touches: the first one shows them, nothing more.
+            .opacity(dataShown ? 1 : 0)
+            .allowsHitTesting(dataShown)
         }
+        // Alongside the buttons and the slider, so using them keeps the data up.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0).onChanged { _ in fade.touched() },
+            including: dataFades ? .all : .subviews
+        )
+        .onChange(of: dataFades, initial: true) { _, fades in fade.update(fades: fades) }
         .foregroundStyle(.white)
         .animation(.easeInOut(duration: 0.2), value: phase)
         .animation(.easeInOut(duration: 0.2), value: showTrainerDropped)
