@@ -89,7 +89,7 @@ struct CourseListView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: CJSpacing.m) {
-                Text("Real climbs, rebuilt from 1 m LiDAR elevation, aerial imagery and building data. Your smart trainer feels every metre of gradient; no trainer? Ride with an on-screen power slider.")
+                Text("Real climbs, rebuilt from LiDAR elevation, aerial imagery and building data. Your smart trainer feels every metre of gradient; no trainer? Ride with an on-screen power slider.")
                     .font(CJFont.body)
                     .foregroundStyle(CJColors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)

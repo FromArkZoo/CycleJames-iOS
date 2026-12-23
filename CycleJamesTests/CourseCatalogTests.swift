@@ -35,6 +35,8 @@ final class CourseCatalogTests: XCTestCase {
         // RCS 2026 (Milano-Sanremo): 3.7 km, 24 -> 160 m, 136 m, 3.7 %, max 8 %; climbfinder 3.7 km, 3.8 %,
         // steepest 100 m 7.3 %. All asphalt.
         "poggio": Published(lengthM: 3650...3800, avgPct: 3.5...3.9, max25Pct: 6.5...8.5, cobblesM: 0...0),
+        // From Prato: 24.3 km, 7.4-7.6 %, max 14 %, about 918 -> 2757 m (pjammcycling, climbfinder, Epic Road Rides).
+        "stelvio": Published(lengthM: 24_100...24_500, avgPct: 7.4...7.7, max25Pct: 13.5...15, cobblesM: 0...0),
     ]
 
     private func bundle(_ id: String) throws -> CourseBundle {
@@ -46,7 +48,7 @@ final class CourseCatalogTests: XCTestCase {
     }
 
     func test_catalogListsTheBergsInOrder() {
-        XCTAssertEqual(CourseCatalog.courseIDs, ["koppenberg", "oudekwaremont", "paterberg", "muur", "molenberg", "taaienberg", "poggio"])
+        XCTAssertEqual(CourseCatalog.courseIDs, ["koppenberg", "oudekwaremont", "paterberg", "muur", "molenberg", "taaienberg", "poggio", "stelvio"])
         XCTAssertEqual(CourseCatalog.all.map(\.id), CourseCatalog.courseIDs)
     }
 
@@ -106,12 +108,23 @@ final class CourseCatalogTests: XCTestCase {
                 let p = b.route.planar(at: s)
                 let h = b.terrainNear.sample(east: p.x, north: p.y)
                 XCTAssertFalse(h.isNaN, "\(id): no terrain at s \(s)")
-                XCTAssertEqual(Double(h), b.route.elevation(at: s), accuracy: 1.0, "\(id): road off the terrain at s \(s)")
+                // (The Stelvio's near raster has the forest's height on it and serves for the distance only: its road is held to
+                // the land it is drawn on, metre by metre, in `AlpsTests.test_roadFollowsTheSurvey`.)
+                if c.alps == nil {
+                    XCTAssertEqual(Double(h), b.route.elevation(at: s), accuracy: 1.0, "\(id): road off the terrain at s \(s)")
+                }
                 s += 10
             }
             XCTAssertNotNil(b.terrainFar, id)
             XCTAssertNotNil(b.scenery, id)
             XCTAssertGreaterThan(b.scenery?.buildings?.count ?? 0, 0, id)
+            // The Stelvio's world has files of its own (`AlpsTests`).
+            if let alps = c.alps {
+                for name in [alps.corridor, alps.tiles, alps.trees, alps.buildings, alps.photoDir, alps.sky, alps.photoMid.file, alps.photoFar.file] {
+                    XCTAssertTrue(FileManager.default.fileExists(atPath: b.directory.appendingPathComponent(name).path), "\(id): \(name) missing")
+                }
+                continue
+            }
             // The baked ground maps ship with the course.
             for name in ["\(id)_ortho_ground.jpg", "\(id)_splat.rgbz"] {
                 let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension

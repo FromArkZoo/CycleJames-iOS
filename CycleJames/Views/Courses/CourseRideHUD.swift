@@ -31,6 +31,11 @@ struct CourseRideHUD: View {
     @State private var hadTrainer = false
     /// Measured HUD edges, kept per layout so a rotation can't mix the two.
     @State private var cover = HUDCover()
+    /// "Hide ride data": everything here fades away until the screen is touched.
+    @AppStorage(SettingsKeys.hidesRideData) private var hidesRideData = false
+    @StateObject private var fade = RideDataFade()
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
 
     private var landscape: Bool { verticalSizeClass == .compact }
     private var phase: CourseRideController.Phase { controller.phase }
@@ -39,10 +44,33 @@ struct CourseRideHUD: View {
         hadTrainer && !controller.trainerConnected && (phase == .riding || phase == .paused)
     }
 
+    private var dataFades: Bool {
+        RideDataFade.fades(setting: hidesRideData, phase: phase, trainerDropped: showTrainerDropped, assisted: voiceOver || switchControl)
+    }
+    /// Never hidden once the ride is paused or over, even for the frame before `fade` hears of it.
+    private var dataShown: Bool { fade.shown || !dataFades }
+
     var body: some View {
-        Group {
-            if landscape { landscapeLayout } else { portraitLayout }
+        ZStack {
+            if dataFades {
+                // The whole screen, for the touch.
+                Color.clear.contentShape(Rectangle()).ignoresSafeArea()
+            }
+            Group {
+                if landscape { landscapeLayout } else { portraitLayout }
+            }
+            // Only the opacity changes: the panels keep their place, so the
+            // camera's framing holds still as they come and go. Hidden buttons
+            // take no touches: the first one shows them, nothing more.
+            .opacity(dataShown ? 1 : 0)
+            .allowsHitTesting(dataShown)
         }
+        // Alongside the buttons and the slider, so using them keeps the data up.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0).onChanged { _ in fade.touched() },
+            including: dataFades ? .all : .subviews
+        )
+        .onChange(of: dataFades, initial: true) { _, fades in fade.update(fades: fades) }
         .foregroundStyle(.white)
         .animation(.easeInOut(duration: 0.2), value: phase)
         .animation(.easeInOut(duration: 0.2), value: showTrainerDropped)
@@ -307,6 +335,7 @@ struct CourseRideHUD: View {
                     metresLeft(climbStartS - controller.distanceM, to: "to the climb")
                 } else if controller.distanceToSummitM > 0 {
                     metresLeft(controller.distanceToSummitM, to: "to summit")
+                    hairpins
                 } else {
                     Text("Over the top")
                         .font(CJFont.bodyBold)
@@ -345,6 +374,7 @@ struct CourseRideHUD: View {
                     }
                 } else {
                     metresLeft(controller.distanceToSummitM, to: "to summit")
+                    hairpins
                     climbClock
                     ProgressView(value: min(max(controller.climbProgress, 0), 1))
                         .tint(CJColors.positionMarker)
@@ -369,6 +399,19 @@ struct CourseRideHUD: View {
             .foregroundStyle(Color.white.opacity(0.72))
             .lineLimit(1)
             .minimumScaleFactor(0.8)
+    }
+
+    /// The bends still to come, where they are numbered down to the pass.
+    @ViewBuilder
+    private var hairpins: some View {
+        if controller.hairpinsLeft > 0 {
+            Label("\(controller.hairpinsLeft) hairpin\(controller.hairpinsLeft == 1 ? "" : "s") to go", systemImage: "arrow.uturn.up")
+                .font(.system(size: 11, weight: .heavy))
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(CJColors.positionMarker)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
     }
 
     /// The distance still to ride, in digits big enough to read at a glance

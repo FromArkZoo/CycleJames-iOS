@@ -24,6 +24,8 @@ struct CourseFile: Codable, Sendable {
     let scenery: String?
     /// The sea, when the course is on a coast (the Poggio): nil inland.
     let sea: Sea?
+    /// The files of a streamed alpine world (the Stelvio): nil for the others.
+    var alps: AlpsFile? = nil
 
     struct Origin: Codable, Sendable {
         /// Lambert 72 (EPSG:31370) easting, northing of the local origin,

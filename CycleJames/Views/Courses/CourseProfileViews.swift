@@ -158,7 +158,8 @@ struct CourseProfileChart: View {
         case ..<1600: 200
         case ..<4000: 500
         case ..<10_000: 1000
-        default: 2000
+        case ..<14_000: 2000
+        default: 5000
         }
     }
 

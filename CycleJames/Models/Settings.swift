@@ -9,6 +9,7 @@ enum SettingsKeys {
     static let bikeWeightKg = "cyclejames_bikeWeightKg"
     static let trainerDifficultyPct = "cyclejames_trainerDifficultyPct"
     static let graphicsQuality = "cyclejames_graphicsQuality"
+    static let hidesRideData = "cyclejames_hidesRideData"
     static let wattbikeGearCount = "cyclejames_wattbikeGearCount"
     static let coursePersonalBests = "cyclejames_coursePersonalBests"
     static let coursePersonalBestSplits = "cyclejames_coursePersonalBestSplits"

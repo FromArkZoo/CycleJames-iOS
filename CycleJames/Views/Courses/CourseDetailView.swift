@@ -10,6 +10,8 @@ struct CourseDetailView: View {
     /// Re-read after a ride so a new PB shows straight away.
     @State private var personalBest: Double?
     @State private var confirmResetPB = false
+    /// Where the ride begins, on a climb long enough to offer a choice.
+    @State private var startS: Double = 0
 
     private var summary: CourseSummary? { CourseCatalog.summary(id: courseID) }
 
@@ -49,7 +51,7 @@ struct CourseDetailView: View {
         .fullScreenCover(isPresented: $showRide, onDismiss: {
             personalBest = AppSettings.personalBestSeconds(courseID: courseID)
         }) {
-            CourseRideView(courseID: courseID)
+            CourseRideView(courseID: courseID, startS: startS)
                 .environmentObject(trainer)
                 .environmentObject(hr)
         }
@@ -63,6 +65,7 @@ struct CourseDetailView: View {
                     header(summary)
                     statsGrid(summary)
                     profileCard(summary).id("profile")
+                    startCard(summary).id("start")
                     landmarks(summary)
                     personalBestCard.id("pb")
                     setupCard.id("setup")
@@ -116,6 +119,7 @@ struct CourseDetailView: View {
         }
         let cobbles = s.lengthM(on: "cobbles")
         if cobbles > 0 { text += " \(CourseFormat.distance(cobbles)) of cobbles." }
+        if let more = CourseCopy.blurb(courseID: s.id) { text += " \(more)" }
         let lead = s.climbStartS
         if lead >= 50 { text += " The ride starts \(CourseFormat.distance(lead)) before the timing line." }
         return text
@@ -167,6 +171,54 @@ struct CourseDetailView: View {
         .padding(CJSpacing.m)
         .background(CJColors.card)
         .clipShape(RoundedRectangle(cornerRadius: CJRadius.medium))
+    }
+
+    @ViewBuilder
+    private func startCard(_ s: CourseSummary) -> some View {
+        let points = CourseStartPoint.points(for: s)
+        if !points.isEmpty {
+            VStack(alignment: .leading, spacing: CJSpacing.s) {
+                Text("START FROM")
+                    .font(CJFont.labelUpper)
+                    .foregroundStyle(CJColors.textSecondary)
+                ForEach(points) { point in
+                    let chosen = point.s == startS
+                    Button {
+                        startS = point.s
+                    } label: {
+                        HStack(spacing: CJSpacing.m) {
+                            Image(systemName: chosen ? "largecircle.fill.circle" : "circle")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(chosen ? CJColors.accent : CJColors.textMuted)
+                            Text(point.name)
+                                .font(CJFont.bodyBold)
+                                .foregroundStyle(CJColors.textPrimary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            Spacer(minLength: CJSpacing.s)
+                            Text("\(CourseFormat.distance(point.distanceM)) · +\(Int(point.gainM.rounded())) m")
+                                .font(CJFont.caption)
+                                .foregroundStyle(CJColors.textSecondary)
+                                .monospacedDigit()
+                        }
+                        .padding(.horizontal, CJSpacing.m)
+                        .frame(minHeight: 44)
+                        .background(chosen ? CJColors.accent.opacity(0.14) : CJColors.bgSecondary.opacity(0.4))
+                        .clipShape(RoundedRectangle(cornerRadius: CJRadius.small))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+                }
+                Text("Only the whole climb is timed. Starting higher up, you still ride to the summit and keep the ride in History.")
+                    .font(CJFont.caption)
+                    .foregroundStyle(CJColors.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(CJSpacing.m)
+            .background(CJColors.card)
+            .clipShape(RoundedRectangle(cornerRadius: CJRadius.medium))
+        }
     }
 
     private func landmarks(_ s: CourseSummary) -> some View {
@@ -367,10 +419,19 @@ struct CourseDetailView: View {
 }
 
 /// Wording that depends on what the climbs are: the Flemish bergs are
-/// cobbled, the Poggio is tarmac all the way.
+/// cobbled, the Poggio and the Stelvio are tarmac all the way.
 enum CourseCopy {
     /// The climbs card's title for more than one course.
     static func climbsTitle(count: Int) -> String { "\(count) real climbs" }
+
+    /// A sentence on what sets a climb apart, for its page.
+    static func blurb(courseID: String) -> String? {
+        switch courseID {
+        case "stelvio":
+            "48 numbered hairpins. The weather climbs with you: sunshine in the valley, the first snow above 2,000 m and a snowstorm on the pass."
+        default: nil
+        }
+    }
 
     /// What a connected trainer will do on a course's page.
     static func trainerHint(hasCobbles: Bool) -> String {
@@ -392,10 +453,18 @@ enum CourseLicence {
     /// Poggio.
     static let creativeCommonsBy4 = URL(string: "https://creativecommons.org/licenses/by/4.0/")!
 
+    /// Public domain: South Tyrol's elevation models of the Stelvio. Nothing is asked for; the link says what it means.
+    static let creativeCommonsZero = URL(string: "https://creativecommons.org/publicdomain/zero/1.0/")!
+    /// The Copernicus elevation model's own page, with its licence.
+    static let copernicusDEM = URL(string:
+        "https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM")!
+
     static func url(for line: String) -> URL? {
         if line.contains("OpenStreetMap") { return openStreetMap }
         if line.contains("Modellicentie Gratis Hergebruik") { return modellicentieGratisHergebruik }
         if line.contains("CC BY 4.0") { return creativeCommonsBy4 }
+        if line.contains("CC0") { return creativeCommonsZero }
+        if line.contains("Copernicus WorldDEM") { return copernicusDEM }
         return nil
     }
 }

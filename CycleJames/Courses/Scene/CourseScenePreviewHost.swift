@@ -25,7 +25,8 @@ import QuartzCore
 ///                                   330, 590 and 1060, a mode change, the
 ///                                   orbit and the return from it, then show
 ///                                   a contact sheet; `part` limits it to a
-///                                   station list ("10,590"), blend or orbit
+///                                   station list ("10,590", or with a
+///                                   camera, "10:chase"), blend or orbit
 ///     -courseRideShots 15,4         once the world shows, ride on from
 ///                                   -courseStartS and save a frame every 4 s
 ///                                   (15 of them; named with s and the lane
@@ -34,6 +35,7 @@ import QuartzCore
 ///                                   contact sheet
 ///     -courseCameraSweep            ride every mode over the whole route
 ///                                   without drawing and report clearance
+///     -courseSweepSpan 12300-12800  that sweep over one stretch only
 ///     -courseHUD                    render-loop and camera numbers on screen
 ///     -courseShotDir /path          where the plan and sweep write files
 ///                                   (default: the app's Documents folder)
@@ -58,6 +60,7 @@ struct CourseScenePreviewHost: View {
         var shotPlanPart = "all"
         var rideShots: (count: Int, every: Double)?
         var sweep = false
+        var sweepSpan: ClosedRange<Double>?
         var shotDir: String?
         var hud = false
         var overlayInsets = EdgeInsets()
@@ -98,6 +101,9 @@ struct CourseScenePreviewHost: View {
             r.rideShots = (n, every)
         }
         r.sweep = flag("-courseCameraSweep")
+        if let p = value("-courseSweepSpan")?.split(separator: "-").compactMap({ Double($0) }), p.count == 2, p[0] < p[1] {
+            r.sweepSpan = p[0]...p[1]
+        }
         r.shotDir = value("-courseShotDir")
         r.hud = flag("-courseHUD")
         if let parts = value("-courseInsets")?.split(separator: ",").compactMap({ Double($0) }), parts.count == 2 {
@@ -219,7 +225,14 @@ struct CourseScenePreviewHost: View {
     /// Development read-out, polled from the main thread (approximate by design).
     @MainActor
     private func runHUD() async {
+        var counted = (time: CACurrentMediaTime(), frames: coordinator?.frameCount ?? 0)
         while !Task.isCancelled {
+            // For the console: frames a second over each five.
+            let now = CACurrentMediaTime(), frames = coordinator?.frameCount ?? 0
+            if now - counted.time >= 5 {
+                print(String(format: "preview %.1f fps", Double(frames - counted.frames) / (now - counted.time)))
+                counted = (now, frames)
+            }
             let snap = stateBox.read()
             let cam = scnView?.pointOfView?.presentation.simdWorldPosition ?? .zero
             let pose = bundle?.route.pose(at: snap.s, lateral: snap.lateralM).position ?? .zero
@@ -237,6 +250,10 @@ struct CourseScenePreviewHost: View {
     @MainActor
     private func afterReady() async {
         if request.hud { Task { await runHUD() } }
+        if ProcessInfo.processInfo.arguments.contains("-courseGPUTime"), let scnView {
+            try? await Task.sleep(for: .seconds(3))
+            await Self.timeGPU(scnView)
+        }
         if let after = request.switchAfter {
             try? await Task.sleep(for: .seconds(after))
             camera = camera.next
@@ -244,7 +261,7 @@ struct CourseScenePreviewHost: View {
         if request.sweep, let world {
             let aspect: Float = request.landscape ? 2.16 : 0.46
             planStatus = "sweeping"
-            let text = await CameraSweep.run(world: world, aspect: aspect)
+            let text = await CameraSweep.run(world: world, aspect: aspect, span: request.sweepSpan)
             write(text, to: "camera_sweep\(request.landscape ? "_landscape" : "").txt")
             if !request.shotPlan { report = text }
         planStatus = "sweep done"
@@ -300,12 +317,16 @@ struct CourseScenePreviewHost: View {
         }
 
         let part = request.shotPlanPart
-        let stations: [Double] = part == "all" ? [10, 330, 590, 1060]
-            : part.split(separator: ",").compactMap { Double($0) }
+        // "590" is every camera there, "590:chase" that one.
+        let stations: [(s: Double, modes: [CameraMode])] = (part == "all" ? "10,330,590,1060" : part).split(separator: ",").compactMap {
+            let bits = $0.split(separator: ":")
+            guard let s = Double(bits[0]) else { return nil }
+            return (s, bits.count > 1 ? CameraMode(rawValue: String(bits[1])).map { [$0] } ?? [] : CameraMode.allCases)
+        }
         // Let the world settle (streaming, first-frame work) before the first shot.
         await wait(1)
-        for s in stations {
-            for mode in CameraMode.allCases {
+        for (s, modes) in stations {
+            for mode in modes {
                 driver.place(at: s, arrivingIn: settle)
                 camera = mode
                 await wait(settle)
@@ -365,6 +386,49 @@ struct CourseScenePreviewHost: View {
         await wait(2.8)
         await shoot("resume_4s")
         sheet = taken
+    }
+
+    /// -courseGPUTime: draws the frame on screen 40 times off it, at the view's own size with 4x MSAA, and prints how long each
+    /// took from the first command to the last pixel. Unlike the Simulator's frame rate it doesn't hang on what else the Mac is doing.
+    @MainActor
+    private static func timeGPU(_ view: SCNView) async {
+        guard let scene = view.scene, let camera = view.pointOfView, let device = view.device, let queue = device.makeCommandQueue() else { return }
+        view.isPlaying = false
+        view.rendersContinuously = false
+        let w = Int(view.bounds.width * view.contentScaleFactor), h = Int(view.bounds.height * view.contentScaleFactor)
+        func target(_ format: MTLPixelFormat, samples: Int) -> MTLTexture? {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: w, height: h, mipmapped: false)
+            d.usage = [.renderTarget, .shaderRead]; d.storageMode = .private; d.sampleCount = samples
+            if samples > 1 { d.textureType = .type2DMultisample }
+            return device.makeTexture(descriptor: d)
+        }
+        guard let colour = target(.bgra8Unorm_srgb, samples: 4), let depth = target(.depth32Float, samples: 4), let out = target(.bgra8Unorm_srgb, samples: 1) else { return }
+        let source = RenderSource(scene: scene, camera: camera, device: device, technique: view.technique)
+        nonisolated(unsafe) let targets = (colour, depth, out, queue)
+        let times: [Double] = await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let renderer = SCNRenderer(device: source.device, options: nil)
+                renderer.scene = source.scene
+                renderer.pointOfView = source.camera
+                renderer.technique = source.technique
+                var ms: [Double] = []
+                for k in 0..<44 {
+                    let began = CACurrentMediaTime()
+                    let p = MTLRenderPassDescriptor()
+                    p.colorAttachments[0].texture = targets.0; p.colorAttachments[0].resolveTexture = targets.2
+                    p.colorAttachments[0].loadAction = .clear; p.colorAttachments[0].storeAction = .multisampleResolve
+                    p.depthAttachment.texture = targets.1; p.depthAttachment.loadAction = .clear; p.depthAttachment.storeAction = .dontCare
+                    guard let b = targets.3.makeCommandBuffer() else { continue }
+                    renderer.render(atTime: CACurrentMediaTime(), viewport: CGRect(x: 0, y: 0, width: targets.2.width, height: targets.2.height), commandBuffer: b, passDescriptor: p)
+                    b.commit(); b.waitUntilCompleted()
+                    if k >= 4 { ms.append((CACurrentMediaTime() - began) * 1000) }
+                }
+                done.resume(returning: ms.sorted())
+            }
+        }
+        if !times.isEmpty { print(String(format: "gpu %dx%d: fastest %.1f ms, fifth %.1f ms, median %.1f ms", w, h, times[0], times[4], times[times.count / 2])) }
+        view.rendersContinuously = true
+        view.isPlaying = true
     }
 
     /// Renders the view's scene from its camera at half resolution with an

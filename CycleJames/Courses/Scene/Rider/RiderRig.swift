@@ -28,7 +28,8 @@ final class RiderRig {
     private let pedalRight: SCNNode, pedalLeft: SCNNode
     private let chainMaterial: SCNMaterial
     /// Every rider and bike material, for the sky light.
-    private let skyMaterials: [SCNMaterial]
+    /// All of the rider's and the bike's.
+    let skyMaterials: [SCNMaterial]
     private var sky: Float = 1, appliedSky: Float = 1, firstSky = true
 
     // Body segments, all direct children of `node` and posed in rig space.

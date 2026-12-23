@@ -38,6 +38,8 @@ final class CourseWorld {
     /// Whether the sun's shadow is one map held still on the ground
     /// (`SkyLighting.ShadowBox`), not cascades fitted to the view.
     let holdsShadowMap: Bool
+    /// Gives the rider's materials what the world's own have, where the world lights itself (the Stelvio's shade).
+    let dressRider: ([SCNMaterial]) -> Void
     let preferredFramesPerSecond: Int
 
     var route: CourseRoute { bundle.route }
@@ -56,7 +58,8 @@ final class CourseWorld {
         setExposure: @escaping (Float) -> Void = { _ in },
         post: SCNTechnique? = nil,
         look: WorldLook = .flanders,
-        holdsShadowMap: Bool = false
+        holdsShadowMap: Bool = false,
+        dressRider: @escaping ([SCNMaterial]) -> Void = { _ in }
     ) {
         self.scene = scene
         self.bundle = bundle
@@ -72,5 +75,6 @@ final class CourseWorld {
         self.post = post
         self.look = look
         self.holdsShadowMap = holdsShadowMap
+        self.dressRider = dressRider
     }
 }

@@ -65,6 +65,7 @@ struct CourseSceneView: UIViewRepresentable {
         let bundle = bundle, quality = quality
         let onProgress = onProgress, onReady = onReady, onError = onError
         let opened = CACurrentMediaTime()
+        let startS = stateBox.read().s
         // One world build at a time: a ride closed mid-build and opened again
         // waits for the cancelled build to wind down (it stops within a chunk
         // of work) rather than doubling the peak memory.
@@ -77,7 +78,7 @@ struct CourseSceneView: UIViewRepresentable {
                 // camera (its clearance model) after it: about a second between
                 // them that would otherwise stall the main thread at attach.
                 async let riderRig = RiderRig(quality: quality, surfaceNames: bundle.route.surfaceNames)
-                let world = try await CourseWorldBuilder.build(bundle: bundle, quality: quality) { p, label in
+                let world = try await CourseWorldBuilder.build(bundle: bundle, quality: quality, startS: startS) { p, label in
                     Task { @MainActor in onProgress(p, label) }
                 }
                 try Task.checkCancellation()
@@ -85,6 +86,7 @@ struct CourseSceneView: UIViewRepresentable {
                 let rider = await riderRig
                 // Too fine for a shadow map held still (`setSpokeShadows`).
                 rider.setSpokeShadows(!world.holdsShadowMap)
+                world.dressRider(rider.skyMaterials)
                 let built = CACurrentMediaTime()
                 try Task.checkCancellation()
                 // In the scene before it is prepared, so the rider's materials
@@ -202,6 +204,8 @@ struct CourseSceneView: UIViewRepresentable {
         private var _framingInsets: (top: Float, bottom: Float) = (0, 0)
         /// Render thread only.
         private var headHidden = false
+        /// A live quality step waiting for the next frame to begin. Render thread only.
+        private var nextRung: LiveQualityGovernor.Rung?
         /// Frames drawn since attach, and what to call once enough are.
         private var framesSinceAttach = 0
         private var onFirstFrames: (() -> Void)?
@@ -285,6 +289,17 @@ struct CourseSceneView: UIViewRepresentable {
                 ? LiveQualityGovernor(built: world.quality, screenScale: Double(view.traitCollection.displayScale),
                                       targetFps: world.preferredFramesPerSecond)
                 : nil
+            #if DEBUG
+            // -courseLiveSteps: down every rung, a step each four seconds, however fast the frames come.
+            if ProcessInfo.processInfo.arguments.contains("-courseLiveSteps"), let governor {
+                Task {
+                    for _ in 0..<4 {
+                        try? await Task.sleep(for: .seconds(4))
+                        governor.requestStep(reason: "asked for")
+                    }
+                }
+            }
+            #endif
             lock.lock()
             self.world = world
             self.rider = rider
@@ -333,11 +348,12 @@ struct CourseSceneView: UIViewRepresentable {
             }
             lock.unlock()
             firstFrames?()
-            guard let world, let rung = governor?.frameRendered(at: CACurrentMediaTime()) else { return }
-            apply(rung, world: world, renderer: renderer)
+            // Kept for the start of the next frame: here the camera's post pass (`CoursePost`) has yet to be drawn, and a new
+            // shadow map or camera effect would rebuild SceneKit's list of passes under it, which crashes.
+            if world != nil, let rung = governor?.frameRendered(at: CACurrentMediaTime()) { nextRung = rung }
         }
 
-        /// One live fallback step: scene parts here on the render thread
+        /// One live fallback step, before a frame is drawn: scene parts here on the render thread
         /// (sun shadows, grass reach, the camera's SSAO and bloom), view
         /// parts (MSAA, render scale, frame rate) on the main thread.
         private func apply(_ rung: LiveQualityGovernor.Rung, world: CourseWorld, renderer: SCNSceneRenderer) {
@@ -373,6 +389,10 @@ struct CourseSceneView: UIViewRepresentable {
             let mode = _cameraMode, stateBox = _stateBox, insets = _framingInsets
             lock.unlock()
             guard let world, let rider, let cameraRig else { return }
+            if let rung = nextRung {
+                nextRung = nil
+                apply(rung, world: world, renderer: renderer)
+            }
 
             frameCount &+= 1
             let now = CACurrentMediaTime()
