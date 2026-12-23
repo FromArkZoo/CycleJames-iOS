@@ -26,7 +26,12 @@ enum AlpsWorld {
         let summit = bundle.route.elevation(at: bundle.climb.endS)
         let signs = AlpsSigns.atlas(alps, summitM: summit, lengthKm: bundle.climb.lengthM / 1000)
         guard let materials = AlpsMaterials(bundle: bundle, alps: alps, config: config, textures: textures, signs: signs),
-              let trees = AlpsTrees(textures: textures) else { throw CourseDataError.missingFile("cj_alps textures") }
+              let trees = AlpsTrees(textures: textures) else {
+            #if DEBUG
+            print("alps failed: a material, a texture or the trees")
+            #endif
+            throw CourseDataError.missingFile("cj_alps textures")
+        }
         let reach = AlpsReach(config)
         let planter = AlpsPlanter(trees: trees, map: try AlpsForestMap(url: dir.appendingPathComponent(alps.trees)), road: road, reach: reach)
         let houses = try AlpsHouses(url: dir.appendingPathComponent(alps.buildings))
@@ -37,7 +42,7 @@ enum AlpsWorld {
         let light = AlpsLight(scene: scene, config: config, textures: textures, materials: materials)
         let streamer = AlpsStreamer(road: road, ground: ground, planter: planter, houses: houses, photos: photos, materials: materials, reach: reach)
         scene.rootNode.addChildNode(streamer.root)
-        streamer.root.addChildNode(AlpsSigns.node(road: road, alps: alps, climb: bundle.climb, materials: materials))
+        streamer.fix(AlpsSigns.node(road: road, alps: alps, climb: bundle.climb, materials: materials))
         let snowfall = AlpsSnowfall(materials: materials, count: reach.flakes)
         if let n = snowfall.node { scene.rootNode.addChildNode(n) }
         let dynamicRoot = SCNNode()
@@ -46,21 +51,28 @@ enum AlpsWorld {
 
         let start = road.station(Float(startS)).p
         try streamer.fill(around: start) { p in progress(0.4 + 0.55 * p, "Raising the mountains") }
-        light.update(camera: start + SIMD3(0, 2, 0), forward: road.station(Float(startS)).ahead, time: 0)
+        light.update(camera: start + SIMD3(0, 2, 0), rider: nil)
         #if DEBUG
         print(String(format: "alps %@: built in %.2f s, %d parts", quality.rawValue, CACurrentMediaTime() - started, streamer.partCount))
         #endif
         let look = WorldLook.alps
+        #if DEBUG
+        AlpsDebugShots.run(scene: scene, road: road, post: CoursePost.technique(),
+                           configure: { SkyLighting.configure($0, config: config, look: look) }) { camera, _, _ in
+            streamer.update(camera: camera)
+            light.update(camera: camera, rider: nil)
+        }
+        #endif
         return CourseWorld(
             scene: scene, bundle: bundle, quality: quality, dynamicRoot: dynamicRoot, sun: light.sun, preferredFramesPerSecond: config.fps,
             configureCamera: { SkyLighting.configure($0, config: config, look: look) },
-            onFrame: { camera, forward, time in
+            onFrame: { [weak dynamicRoot] camera, _, time in
                 streamer.update(camera: camera)
-                light.update(camera: camera, forward: forward, time: time)
+                light.update(camera: camera, rider: dynamicRoot?.childNodes.first { $0.name == "rider" })
                 snowfall.update(camera: camera, time: time)
             },
             applyLiveConfig: { live in light.apply(live.riviera()) },
-            post: CoursePost.technique(), look: look, holdsShadowMap: true)
+            post: CoursePost.technique(), look: look, holdsShadowMap: true, dressRider: { materials.dress($0) })
     }
 }
 
@@ -72,7 +84,9 @@ final class AlpsLight: @unchecked Sendable {
     private let dome: SCNNode
     private let materials: AlpsMaterials
     private let skyLevel: CGFloat
-    private var box: SkyLighting.ShadowBox?
+    /// SceneKit's shadow map holds the rider and nothing else (the world's shadows are `AlpsSunMap`'s): half its width, and how
+    /// far up the sunlight it is drawn from, metres.
+    private static let riderHalf: Float = 1.5, riderLift: Float = 30
     private var lastAlt: Float = -1e6
     /// White light from all round under full cloud, against the sun's `SkyLighting.sunIntensity`.
     static let cloudIntensity: CGFloat = 620
@@ -117,25 +131,31 @@ final class AlpsLight: @unchecked Sendable {
     }
 
     func apply(_ config: WorldConfig) {
-        SkyLighting.applyShadows(light, config: config, look: .alps)
-        box = SkyLighting.ShadowBox(config: config)
+        let side = config.quality == .high ? 1536 : 1024
+        if light.shadowMapSize.width != CGFloat(side) { light.shadowMapSize = CGSize(width: side, height: side) }
+        light.shadowCascadeCount = 1
+        light.maximumShadowDistance = 80
+        light.shadowSampleCount = config.shadowSamples
+        light.shadowRadius = 3
+        light.automaticallyAdjustsShadowProjection = false
+        light.orthographicScale = CGFloat(Self.riderHalf)
+        light.zNear = 1
+        light.zFar = CGFloat(2 * Self.riderLift)
     }
 
-    func update(camera: SIMD3<Float>, forward: SIMD3<Float>, time: TimeInterval) {
+    func update(camera: SIMD3<Float>, rider: SCNNode?) {
         dome.simdPosition = camera
-        if let box {
-            // The one shadow map, held to its own texels as the Riviera's is (`SkyLighting.ShadowBox.sunPosition`).
-            let c = box.centre(camera: camera, forward: forward), r = AlpsWeather.sunRight, u = AlpsWeather.sunUp, s = AlpsWeather.toSun
-            let x = (simd_dot(c, r) / box.texel).rounded() * box.texel, y = (simd_dot(c, u) / box.texel).rounded() * box.texel
-            sun.simdPosition = r * x + u * y + s * (simd_dot(c, s) + SkyLighting.ShadowBox.lift)
-        }
+        for m in materials.plants { m.setValue(NSValue(scnVector3: SCNVector3(camera.x, camera.y, camera.z)), forKey: "walker") }
+        let c = rider.map { $0.simdWorldPosition + SIMD3(0, 0.8, 0) } ?? camera, r = AlpsWeather.sunRight, u = AlpsWeather.sunUp, s = AlpsWeather.toSun
+        let texel = 2 * Self.riderHalf / Float(light.shadowMapSize.width)
+        let x = (simd_dot(c, r) / texel).rounded() * texel, y = (simd_dot(c, u) / texel).rounded() * texel
+        sun.simdPosition = r * x + u * y + s * (simd_dot(c, s) + Self.riderLift)
         guard abs(camera.y - lastAlt) > 0.5 else { return }
         lastAlt = camera.y
         let k = AlpsWeather.sun(camera.y)
         light.intensity = SkyLighting.sunIntensity * CGFloat(k)
         cloud.intensity = Self.cloudIntensity * CGFloat(AlpsWeather.cloudLight(camera.y))
         scene.lightingEnvironment.intensity = skyLevel * CGFloat(AlpsWeather.skyLight(camera.y))
-        for m in materials.plants { m.setValue(NSNumber(value: k), forKey: "sunNow") }
     }
 }
 
@@ -156,7 +176,7 @@ final class AlpsSnowfall: @unchecked Sendable {
             let c = m.put(p, SIMD3(0, 1, 0), SIMD2(1, 1), z), d = m.put(p, SIMD3(0, 1, 0), SIMD2(-1, 1), z)
             m.quad(a, b, c, d)
         }
-        node = m.node(materials.flakes, device: materials.device, casts: false, grow: 30)
+        node = m.node(materials.flakes, device: materials.device, casts: nil, grow: 30)
         node?.name = "snowfall"
         node?.renderingOrder = 200
         node?.isHidden = true
@@ -193,6 +213,10 @@ final class AlpsStreamer: @unchecked Sendable {
         var isBase: Bool {
             switch self { case .ground, .road: true; default: false }
         }
+        /// Whether it has to be faded in as it arrives. (Trees and grass come up by their distance, in their shader.)
+        var comes: Bool {
+            switch self { case .rocks, .houses: true; default: false }
+        }
     }
 
     let root = SCNNode()
@@ -201,7 +225,15 @@ final class AlpsStreamer: @unchecked Sendable {
     private static let stretchM = 256, sideM = 16
 
     /// Render thread, or before the world is shown.
-    private var present: [Part: SCNNode] = [:]
+    private var present: [Part: AlpsNode] = [:]
+    /// Parts that come and go by shares of the picture's points: together where one stands in for another, since `from`.
+    private struct Change { let come: [AlpsNode], go: [AlpsNode], from: Double }
+    private var changes: [Change] = []
+    private static let changeS = 0.7
+    /// What shades the world, by part; `list` them all, kind by kind.
+    private var casting: [Part: [AlpsCaster]] = [:], fixed: [AlpsCaster] = [], list: [AlpsCaster]?
+    /// One of each twin, drawn (as nothing) in the first frames: made when first needed, they would hold up the ride.
+    private var warm: [SCNNode] = [], warmFrames = 0
     private var want: [Part: Float] = [:]
     /// What may stay a while after it is no longer wanted.
     private var keep: [Part: Float] = [:]
@@ -211,7 +243,7 @@ final class AlpsStreamer: @unchecked Sendable {
     private let lock = NSLock()
     private var todo: [Part: Float] = [:]
     private var busy: Set<Part> = []
-    private var ready: [Part: SCNNode] = [:]
+    private var ready: [Part: AlpsNode] = [:]
     private var workers = 0
     private var picked: (want: [Part: Float], keep: [Part: Float])?
     private var picking = false
@@ -253,14 +285,14 @@ final class AlpsStreamer: @unchecked Sendable {
         for i in (t0.i - span)...(t0.i + span) {
             for j in (t0.j - span)...(t0.j + span) {
                 let t = AlpsTile(i: i, j: j), d = t.distance(p.x, p.z)
-                guard ground.land.has(t), d < min(reach.trees, clear) * slack else { continue }
+                guard ground.land.has(t), d < min(reach.trees + 40, clear) * slack else { continue }
                 out[.treesFar(t)] = d + 30
-                guard d < reach.mid * slack else { continue }
+                guard d < (reach.mid + 28) * slack else { continue }
                 for c in 0..<64 {
                     let x = t.x0 + Float(c % 8) * AlpsPlanter.cell, z = t.z0 + Float(c / 8) * AlpsPlanter.cell
                     let dx = max(x - p.x, p.x - x - AlpsPlanter.cell, 0), dz = max(z - p.z, p.z - z - AlpsPlanter.cell, 0), e = sqrtf(dx * dx + dz * dz)
-                    if e < (reach.near + 14) * slack { out[.treesNear(t, c)] = e }
-                    if e < (reach.mid + 14) * slack { out[.treesMid(t, c)] = e + 10 }
+                    if e < (reach.near + 18) * slack { out[.treesNear(t, c)] = e }
+                    if e < (reach.mid + 28) * slack { out[.treesMid(t, c)] = e + 10 }
                 }
             }
         }
@@ -272,7 +304,7 @@ final class AlpsStreamer: @unchecked Sendable {
         for (k, m) in marks.enumerated() where m.contains(where: { simd_distance($0, at) < 190 }) {
             for s in stride(from: k * Self.stretchM, to: min((k + 1) * Self.stretchM, road.count - 1), by: Self.sideM) {
                 let c = road.station(Float(s + Self.sideM / 2)).p, d = simd_distance(SIMD2(c.x, c.z), at)
-                if d < (reach.grass + 12) * slack { out[.roadside(s / Self.sideM)] = d }
+                if d < (reach.grass + 24) * slack { out[.roadside(s / Self.sideM)] = d }
                 if d < 110 * slack { out[.rocks(s / Self.sideM)] = d + 5 }
             }
         }
@@ -289,7 +321,7 @@ final class AlpsStreamer: @unchecked Sendable {
         while at < parts.count {
             try Task.checkCancellation()
             let some = Array(parts[at..<min(at + batch, parts.count)])
-            nonisolated(unsafe) var nodes = [SCNNode?](repeating: nil, count: some.count)
+            nonisolated(unsafe) var nodes = [AlpsNode?](repeating: nil, count: some.count)
             let guardLock = NSLock()
             DispatchQueue.concurrentPerform(iterations: some.count) { k in
                 let n = autoreleasepool { make(some[k]) }
@@ -299,18 +331,96 @@ final class AlpsStreamer: @unchecked Sendable {
             at += batch
             progress(Double(min(at, parts.count)) / Double(parts.count))
         }
+        finishChanges()
+        drop()
+        materials.sun.fill(eye: p, casters: allCasters())
+        materials.placeSun()
+        if warm.isEmpty, warmFrames == 0 {
+            var m = AlpsMesh(channels: 3), b = AlpsMesh.built(), q = AlpsMesh(channels: 2)
+            for k in 0..<3 {
+                m.put(SIMD3(0, 0, Float(k) * 1e-4), SIMD3(0, 1, 0), .zero, .zero, .zero)
+                q.put(SIMD3(0, 0, Float(k) * 1e-4), SIMD3(0, 1, 0), .zero, .zero)
+            }
+            m.tri(0, 1, 2); q.tri(0, 1, 2)
+            b.face([SIMD3(0, 0, 0), SIMD3(0, 0, 1e-4), SIMD3(1e-4, 0, 0)], .rock, .one)
+            for (mesh, s) in [(m, AlpsMaterials.Stuff.photo), (m, .wide), (q, .road), (b, .built)] {
+                let f = materials.fader(s)
+                f.isDoubleSided = true
+                f.setValue(NSNumber(value: Float(2)), forKey: "fadeFrom")
+                if let n = mesh.node(f, device: materials.device, casts: nil, grow: 50) { n.simdPosition = p; root.addChildNode(n); warm.append(n) }
+            }
+        }
     }
 
-    private func hang(_ part: Part, _ node: SCNNode?) {
-        let n = node ?? SCNNode()
+    /// Something that stays for good, with what it casts.
+    func fix(_ n: AlpsNode) {
+        root.addChildNode(n)
+        fixed += n.allCasters
+        list = nil
+    }
+
+    private func hang(_ part: Part, _ node: AlpsNode?) {
+        let n = node ?? AlpsNode()
         root.addChildNode(n)
         present[part] = n
+        n.each { if materials.isOwn($0) { materials.shown($0) } }
+        cast(part, n.allCasters)
+    }
+
+    private func take(_ node: AlpsNode) {
+        node.removeFromParentNode()
+        node.each { if materials.isOwn($0) { materials.gone($0) } }
+    }
+
+    private func cast(_ part: Part, _ new: [AlpsCaster]) {
+        let old = casting[part] ?? []
+        guard !new.isEmpty || !old.isEmpty else { return }
+        casting[part] = new.isEmpty ? nil : new
+        list = nil
+        // (What goes was at the edge of being seen: no need to draw anything again for it alone.)
+        if !new.isEmpty { materials.sun.changed(new, eye: lastEye) }
+    }
+
+    private func allCasters() -> [AlpsCaster] {
+        if let list { return list }
+        let all = (fixed + casting.values.flatMap { $0 }).sorted { $0.kind.rawValue < $1.kind.rawValue }
+        list = all
+        return all
+    }
+    private var lastEye = SIMD3<Float>.zero
+
+    /// Starts a change-over; without `fades` it is done at once.
+    private func change(come: [AlpsNode], go: [AlpsNode]) {
+        guard !come.isEmpty || !go.isEmpty else { return }
+        changes.append(Change(come: come, go: go, from: CACurrentMediaTime()))
+        for n in come { n.show(0, 0.001, materials) }
+        for n in go { n.show(0.001, 1, materials) }
+    }
+
+    private func advanceChanges() {
+        guard !changes.isEmpty else { return }
+        let now = CACurrentMediaTime()
+        for c in changes {
+            let f = Float(min((now - c.from) / Self.changeS, 1))
+            for n in c.come { n.show(0, max(f, 0.001), materials) }
+            for n in c.go { if f >= 1 { n.show(0, 1, materials); take(n) } else { n.show(max(f, 0.001), 1, materials) } }
+        }
+        changes.removeAll { now - $0.from >= Self.changeS }
+    }
+
+    private func finishChanges() {
+        for c in changes {
+            for n in c.come { n.show(0, 1, materials) }
+            for n in c.go { n.show(0, 1, materials); take(n) }
+        }
+        changes = []
     }
 
     #if DEBUG
     /// -alpsStats: every five seconds, the longest hand-over on the render thread, the parts still missing, and the triangles
     /// hung in the scene by kind.
     private let stats = ProcessInfo.processInfo.arguments.contains("-alpsStats")
+    private var drawnBefore = 0
     private var statsAt = CACurrentMediaTime(), worst = 0.0, spent = 0.0, frames = 0
 
     private func report() {
@@ -323,9 +433,10 @@ final class AlpsStreamer: @unchecked Sendable {
             tris[String("\(part)".prefix { $0 != "(" }), default: 0] += n
         }
         let missing = want.keys.filter { present[$0] == nil }.count
-        print(String(format: "alps stats: %.0f fps, worst hand-over %.1f ms, mean %.2f ms, %d parts, %d missing, k tris ", Double(frames) / (now - statsAt),
-                     worst * 1000, spent / Double(max(frames, 1)) * 1000, present.count, missing)
+        print(String(format: "alps stats: %.0f fps, worst hand-over %.1f ms, mean %.2f ms, %d shadow maps drawn, %d parts, %d missing, k tris ", Double(frames) / (now - statsAt),
+                     worst * 1000, spent / Double(max(frames, 1)) * 1000, materials.sun.drawn - drawnBefore, present.count, missing)
               + tris.sorted { $0.value > $1.value }.map { "\($0.key) \($0.value / 1000)" }.joined(separator: ", "))
+        drawnBefore = materials.sun.drawn
         statsAt = CACurrentMediaTime(); worst = 0; spent = 0; frames = 0
     }
     #endif
@@ -342,12 +453,18 @@ final class AlpsStreamer: @unchecked Sendable {
             }
         }
         #endif
+        lastEye = p
+        if !warm.isEmpty {
+            warmFrames += 1
+            if warmFrames > 12 { warm.forEach { $0.removeFromParentNode() }; warm = [] } else { warm.forEach { $0.simdPosition = p } }
+        }
+        advanceChanges()
+        defer { if materials.sun.update(eye: p, casters: allCasters) { materials.placeSun() } }
         if simd_distance(p, lastPick) > 260 {
             // A jump (a start further up, a debug shot): better one long frame than an empty mountain.
             lock.lock(); todo = [:]; ready = [:]; picked = nil; lock.unlock()
-            try? fill(around: p) { _ in }
             keep = pick(p, slack: 1.2)
-            drop()
+            try? fill(around: p) { _ in }
             return
         }
         lock.lock()
@@ -378,13 +495,17 @@ final class AlpsStreamer: @unchecked Sendable {
         var used: [Part] = []
         for (part, node) in done where !part.isBase {
             hang(part, node); used.append(part)
+            if part.comes { change(come: [node], go: []) }
             if used.count == 3 { break }
         }
-        if fresh != nil || done.keys.contains(where: \.isBase) {
+        // (One change-over of the ground at a time.)
+        if !changes.contains(where: { !$0.go.isEmpty }) {
             let missing = want.keys.filter { $0.isBase && present[$0] == nil }
             if !missing.isEmpty, missing.allSatisfy({ done[$0] != nil }) {
-                for part in missing { hang(part, done[part]); used.append(part) }
-                for (part, node) in present where part.isBase && want[part] == nil { node.removeFromParentNode(); present[part] = nil }
+                var come: [AlpsNode] = [], go: [AlpsNode] = []
+                for part in missing { hang(part, done[part]); used.append(part); come.append(present[part]!) }
+                for (part, node) in present where part.isBase && want[part] == nil { go.append(node); present[part] = nil; cast(part, []) }
+                change(come: come, go: go)
             }
         }
         if !used.isEmpty { lock.lock(); for part in used { ready[part] = nil }; lock.unlock() }
@@ -395,8 +516,9 @@ final class AlpsStreamer: @unchecked Sendable {
     private func drop() {
         let whole = want.keys.allSatisfy { !$0.isBase || present[$0] != nil }
         for (part, node) in present where want[part] == nil && (part.isBase ? whole : keep[part] == nil) {
-            node.removeFromParentNode()
+            take(node)
             present[part] = nil
+            cast(part, [])
         }
     }
 
@@ -407,7 +529,7 @@ final class AlpsStreamer: @unchecked Sendable {
             todo[next] = nil
             busy.insert(next)
             lock.unlock()
-            let node = autoreleasepool { make(next) } ?? SCNNode()
+            let node = autoreleasepool { make(next) } ?? AlpsNode()
             lock.lock()
             busy.remove(next)
             ready[next] = node
@@ -425,7 +547,7 @@ final class AlpsStreamer: @unchecked Sendable {
     }()
     #endif
 
-    private func make(_ part: Part) -> SCNNode? {
+    private func make(_ part: Part) -> AlpsNode? {
         let device = materials.device
         #if DEBUG
         // -alpsHide ground,trees: builds the world without those parts, to see what a stray surface belongs to.
@@ -434,16 +556,20 @@ final class AlpsStreamer: @unchecked Sendable {
         switch part {
         case .ground(let q, let look):
             let built = ground.mesh(q, skip: look == 3 ? 1 : look == 2 ? 2 : 4)
-            var material = materials.wideGround
-            if look > 0, let photo = photos.texture(q.tile, scale: look >= 2 ? 1 : 2) { material = materials.photoGround(q.tile, photo) }
-            let n = built.mesh.node(material, device: device, casts: false)
+            var material = materials.wideGround, fader: SCNMaterial?
+            if look > 0, let photo = photos.texture(q.tile, scale: look >= 2 ? 1 : 2) {
+                material = materials.photoGround(q.tile, photo)
+                fader = materials.fader(.photo, like: material)
+            }
+            let n = built.mesh.node(material, device: device, casts: .solid)
+            n?.fader = fader ?? materials.fader(.wide)
             n?.simdPosition = SIMD3(q.x0, built.base, q.z0)
             return n
         case .road(let k, let near):
             let m = road.stretch(k * Self.stretchM, min((k + 1) * Self.stretchM, road.count - 1), step: near ? 1 : 4)
-            let n = SCNNode()
-            for (mesh, mat, casts) in [(m.road, materials.road, false), (m.verge, materials.verge, false), (m.built, materials.built, near)] {
-                if let c = mesh.node(mat, device: device, casts: casts) { n.addChildNode(c) }
+            let n = AlpsNode()
+            for (mesh, mat, stuff) in [(m.road, materials.road, AlpsMaterials.Stuff.road), (m.verge, materials.verge, .verge), (m.built, materials.built, .built)] {
+                if let c = mesh.node(mat, device: device, casts: .solid) { c.fader = materials.fader(stuff); n.addChildNode(c) }
             }
             n.simdPosition = m.origin
             return n
@@ -451,26 +577,26 @@ final class AlpsStreamer: @unchecked Sendable {
             var near = false
             if case .treesNear = part { near = true }
             guard let base = planter.stand(t).first?.y else { return nil }
-            // (The middle version casts for both: a fifth of the triangles, the same shade.)
-            let n = planter.cell(t, c % 8, c / 8, near: near, base: base).node(near ? materials.treesNear : materials.treesMid, device: device, casts: !near, grow: 0.5)
+            let n = planter.cell(t, c % 8, c / 8, near: near, base: base).node(near ? materials.treesNear : materials.treesMid, device: device, casts: near ? .near : .mid, grow: 0.5)
             n?.simdPosition = SIMD3(t.x0, base, t.z0)
             return n
         case .treesFar(let t):
             guard let base = planter.stand(t).first?.y else { return nil }
-            let n = planter.pictures(t, base: base).node(materials.treesFar, device: device, casts: false)
+            let n = planter.pictures(t, base: base).node(materials.treesFar, device: device, casts: .picture, grow: 6)
             n?.simdPosition = SIMD3(t.x0, base, t.z0)
             return n
         case .roadside(let k), .rocks(let k):
             let s = k * Self.sideM, o = road.station(Float(s + Self.sideM / 2)).p
             let m = planter.roadside(s, min(s + Self.sideM, road.count - 1), origin: o)
-            var n: SCNNode?
-            if case .roadside = part { n = m.plants.node(materials.grass, device: device, casts: false, grow: 0.3) }
-            else { n = m.rocks.node(materials.built, device: device, casts: true) }
+            var n: AlpsNode?
+            if case .roadside = part { n = m.plants.node(materials.grass, device: device, casts: .tuft, grow: 0.3) }
+            else { n = m.rocks.node(materials.built, device: device, casts: .solid); n?.fader = materials.fader(.built) }
             n?.simdPosition = o
             return n
         case .houses(let t):
             guard let m = houses.mesh(t) else { return nil }
-            let n = m.mesh.node(materials.built, device: device, casts: true)
+            let n = m.mesh.node(materials.built, device: device, casts: .solid)
+            n?.fader = materials.fader(.built)
             n?.simdPosition = SIMD3(t.x0, m.base, t.z0)
             return n
         }

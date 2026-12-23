@@ -95,8 +95,8 @@ enum AlpsSigns {
     private struct Board { let s: Float, right: Bool, cell: (x: Int, y: Int, w: Int, h: Int), width: Float, height: Float, foot: Float, out: Float }
 
     /// Every board as nodes under one parent; they never leave the scene.
-    static func node(road: AlpsRoad, alps: AlpsFile, climb: CourseFile.ClimbRange, materials: AlpsMaterials) -> SCNNode {
-        let parent = SCNNode()
+    static func node(road: AlpsRoad, alps: AlpsFile, climb: CourseFile.ClimbRange, materials: AlpsMaterials) -> AlpsNode {
+        let parent = AlpsNode()
         parent.name = "alps signs"
         var boards: [Board] = []
         for (k, b) in alps.hairpins.enumerated() where k < 48 {
@@ -129,7 +129,7 @@ enum AlpsSigns {
             let i2 = face.put(r + up * top, f, SIMD2(u1, v0)), i3 = face.put(l + up * top, f, SIMD2(u0, v0))
             face.quad(i0, i1, i2, i3)
             for (m, mat) in [(posts, materials.built), (face, materials.signs)] {
-                if let n = m.node(mat, device: materials.device, casts: true) { n.simdPosition = o; parent.addChildNode(n) }
+                if let n = m.node(mat, device: materials.device, casts: .solid) { n.simdPosition = o; parent.addChildNode(n) }
             }
         }
         // The line at the top of the climb.
@@ -140,7 +140,7 @@ enum AlpsSigns {
             line.face([a.p - a.right * (a.half - 0.3) + w + up, a.p + a.right * (a.half - 0.3) + w + up, a.p + a.right * (a.half - 0.3) + w + f * 0.25 + up,
                        a.p - a.right * (a.half - 0.3) + w + f * 0.25 + up].map { $0 - a.p }, .paint, SIMD3(0.7, 0.7, 0.68))
         }
-        if let n = line.node(materials.built, device: materials.device, casts: false) { n.simdPosition = a.p; parent.addChildNode(n) }
+        if let n = line.node(materials.built, device: materials.device, casts: nil) { n.simdPosition = a.p; parent.addChildNode(n) }
         return parent
     }
 }

@@ -43,10 +43,15 @@ struct AlpsMesh {
     /// a-b-c-d counter-clockwise from the front.
     mutating func quad(_ a: UInt32, _ b: UInt32, _ c: UInt32, _ d: UInt32) { tri(a, b, c); tri(a, c, d) }
 
-    /// The mesh as a node; `grow` widens its bounds for vertices the shaders move.
-    func node(_ material: SCNMaterial, device: MTLDevice, casts: Bool, grow: Float = 0) -> SCNNode? {
+    /// The mesh as a node; `casts` how it shades the world (`AlpsSunMap`), if it does. `grow` widens its bounds for vertices
+    /// the shaders move.
+    func node(_ material: SCNMaterial, device: MTLDevice, casts: AlpsCaster.Kind?, grow: Float = 0) -> AlpsNode? {
+        let wide = count >= 65_535
         guard count > 0, !i.isEmpty,
-              let vb = v.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }) else { return nil }
+              let vb = v.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }),
+              let ib = wide ? i.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) })
+                : i.map({ UInt16(truncatingIfNeeded: $0) }).withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) })
+        else { return nil }
         let step = stride * 4
         var sources = [
             SCNGeometrySource(buffer: vb, vertexFormat: .float3, semantic: .vertex, vertexCount: count, dataOffset: 0, dataStride: step),
@@ -56,21 +61,19 @@ struct AlpsMesh {
             sources.append(SCNGeometrySource(buffer: vb, vertexFormat: .float2, semantic: .texcoord, vertexCount: count,
                                              dataOffset: 24 + 8 * c, dataStride: step))
         }
-        let element: SCNGeometryElement
-        if count < 65_535 {
-            let small = i.map { UInt16(truncatingIfNeeded: $0) }
-            element = SCNGeometryElement(data: small.withUnsafeBufferPointer { Data(buffer: $0) }, primitiveType: .triangles,
-                                         primitiveCount: i.count / 3, bytesPerIndex: 2)
-        } else {
-            element = SCNGeometryElement(data: i.withUnsafeBufferPointer { Data(buffer: $0) }, primitiveType: .triangles,
-                                         primitiveCount: i.count / 3, bytesPerIndex: 4)
-        }
+        let element = SCNGeometryElement(buffer: ib, primitiveType: .triangles, primitiveCount: i.count / 3, bytesPerIndex: wide ? 4 : 2)
         let g = SCNGeometry(sources: sources, elements: [element])
         g.materials = [material]
         let a = lo - SIMD3(repeating: grow), b = hi + SIMD3(repeating: grow)
         g.boundingBox = (SCNVector3(a.x, a.y, a.z), SCNVector3(b.x, b.y, b.z))
-        let node = SCNNode(geometry: g)
-        node.castsShadow = casts
+        let node = AlpsNode()
+        node.geometry = g
+        // (SceneKit's shadow map is the rider's alone.)
+        node.castsShadow = false
+        if let casts {
+            node.casters = [AlpsCaster(kind: casts, vertices: vb, indices: ib, count: i.count, wide: wide, stride: stride,
+                                       middle: (lo + hi) / 2, radius: simd_length(hi - lo) / 2 + grow)]
+        }
         return node
     }
 }
@@ -132,7 +135,10 @@ extension AlpsMesh {
 final class AlpsMaterials {
     let device: MTLDevice
     let textures: WorldTextures
+    /// Copied on the streamer's threads, so never touched once made: the photo tiles' ground, and the twins that come and go.
     private let ground: SCNMaterial
+    private let faders: [Stuff: SCNMaterial]
+    enum Stuff: CaseIterable { case photo, wide, verge, road, built }
     /// The wide pictures' ground (beyond the road's own photo tiles), and the verges', which carry their colour.
     let wideGround: SCNMaterial
     let verge: SCNMaterial
@@ -142,6 +148,10 @@ final class AlpsMaterials {
     let flakes: SCNMaterial
     let treesNear, treesMid, treesFar, grass: SCNMaterial
     let signs: SCNMaterial
+    /// The sun's shadows, which every lit material here reads.
+    let sun: AlpsSunMap
+    /// The photo tiles' materials now in the world. Render thread, or before it is shown.
+    private var live: [ObjectIdentifier: SCNMaterial] = [:]
 
     private static func property(_ t: Any?) -> SCNMaterialProperty {
         let p = SCNMaterialProperty(contents: t as Any)
@@ -166,13 +176,18 @@ final class AlpsMaterials {
         let skip = config.quality == .battery ? 1 : 0
         let cap = config.quality == .battery ? 512 : 1024
         guard let grass = textures.metal("cj_alps_grass", srgb: false, cap: cap), let rock = textures.metal("cj_alps_rock", srgb: false, cap: cap),
-              let gravel = textures.metal("cj_alps_gravel", srgb: false, cap: cap), let snow = textures.metal("cj_alps_snow", srgb: false),
+              let gravel = textures.metal("cj_alps_gravel", srgb: false, cap: cap), let wall = textures.metal("cj_alps_wall", srgb: false, cap: cap * 2), let snow = textures.metal("cj_alps_snow", srgb: false),
               let tar = textures.metal("cj_asphalt_fine_albedo", srgb: true), let tarDetail = textures.metal("cj_asphalt_fine_detail", srgb: false),
               let foliage = textures.metal("cj_alps_foliage", srgb: true, cap: 2048), let far = textures.metal("cj_alps_impostor", srgb: true, cap: 2048),
               let cube = textures.hdrCube("cj_sky_alp"),
               let midPhoto = AlpsPhotos.wide(bundle.directory.appendingPathComponent(alps.photoMid.file), device: device, skip: skip),
               let farPhoto = AlpsPhotos.wide(bundle.directory.appendingPathComponent(alps.photoFar.file), device: device, skip: skip) else { return nil }
-        guard let noise = Self.noise(device) else { return nil }
+        guard let noise = Self.noise(device), let high = bundle.terrainFar, let reliefMid = AlpsRelief.map(bundle.terrainNear, device: device),
+              let reliefFar = AlpsRelief.map(high, device: device) else { return nil }
+        let r = AlpsReach(config)
+        guard let sun = AlpsSunMap(device: device, size: config.quality == .high ? 2048 : config.quality == .balanced ? 1536 : 1024, foliage: foliage, impostor: far,
+                                   alpha: (0.2, 0.16), handOver: (r.near, r.mid, r.grass)) else { return nil }
+        self.sun = sun
         let P = Self.property
 
         func uv(_ p: AlpsFile.Photo) -> NSValue {
@@ -181,10 +196,10 @@ final class AlpsMaterials {
         }
         func makeGround(_ mode: Double) -> SCNMaterial {
             let m = Self.pbr()
-            m.shaderModifiers = [.geometry: AlpsShaders.groundGeometry, .surface: AlpsShaders.groundSurface, .fragment: AlpsShaders.fragment]
-            for (k, t) in [("noiseTex", noise), ("photoTex", midPhoto), ("midTex", midPhoto), ("farTex", farPhoto), ("grassTex", grass), ("rockTex", rock),
-                           ("gravelTex", gravel), ("snowTex", snow)] { m.setValue(P(t), forKey: k) }
-            m.setValue(uv(alps.photoMid), forKey: "midUV")
+            m.shaderModifiers = AlpsShaders.lit([.geometry: AlpsShaders.groundGeometry, .surface: AlpsShaders.groundSurface, .fragment: AlpsShaders.fragment])
+            for (k, t) in [("noiseTex", noise), ("photoTex", midPhoto), ("farTex", farPhoto), ("rockTex", rock), ("snowTex", snow),
+                           // (The wide ground is never near enough for blades and pebbles: it has the mountains' relief there.)
+                           ("grassTex", mode == 0 ? reliefMid : grass), ("gravelTex", mode == 0 ? reliefFar : gravel)] { m.setValue(P(t), forKey: k) }
             m.setValue(uv(alps.photoFar), forKey: "farUV")
             m.setValue(uv(alps.photoMid), forKey: "photoUV")
             m.setValue(NSNumber(value: mode), forKey: "photoMode")
@@ -196,13 +211,13 @@ final class AlpsMaterials {
         verge.isDoubleSided = true
 
         road = Self.pbr()
-        road.shaderModifiers = [.geometry: AlpsShaders.roadGeometry, .surface: AlpsShaders.roadSurface, .fragment: AlpsShaders.fragment]
+        road.shaderModifiers = AlpsShaders.lit([.geometry: AlpsShaders.roadGeometry, .surface: AlpsShaders.roadSurface, .fragment: AlpsShaders.fragment])
         for (k, t) in [("noiseTex", noise), ("tarTex", tar), ("tarDetail", tarDetail), ("snowTex", snow)] { road.setValue(P(t), forKey: k) }
 
         built = Self.pbr()
         built.isDoubleSided = false
-        built.shaderModifiers = [.geometry: AlpsShaders.builtGeometry, .surface: AlpsShaders.builtSurface, .fragment: AlpsShaders.fragment]
-        for (k, t) in [("noiseTex", noise), ("rockTex", rock), ("gravelTex", gravel)] { built.setValue(P(t), forKey: k) }
+        built.shaderModifiers = AlpsShaders.lit([.geometry: AlpsShaders.builtGeometry, .surface: AlpsShaders.builtSurface, .fragment: AlpsShaders.fragment])
+        for (k, t) in [("noiseTex", noise), ("rockTex", rock), ("gravelTex", gravel), ("wallTex", wall)] { built.setValue(P(t), forKey: k) }
 
         sky = SCNMaterial()
         sky.lightingModel = .constant
@@ -222,27 +237,45 @@ final class AlpsMaterials {
         flakes.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "moved")
         flakes.setValue(NSNumber(value: 17.0), forKey: "boxM")
 
-        func plant(_ t: MTLTexture, near: Double, far: Double, sway: Double, gain: Double, glow: Double) -> SCNMaterial {
+        /// `kind`: 0 whole trees, 1 their pictures, 2 grass. `band`: half the metres over which one version gives way to the next.
+        func plant(_ t: MTLTexture, kind: Double, near: Double, far: Double, bands: (near: Double, far: Double), sway: Double, gain: Double, glow: Double) -> SCNMaterial {
             let m = Self.pbr()
             m.isDoubleSided = true
-            m.shaderModifiers = [.geometry: AlpsShaders.plantGeometry, .surface: AlpsShaders.plantSurface, .fragment: AlpsShaders.fragment]
+            m.shaderModifiers = AlpsShaders.lit([.geometry: AlpsShaders.plantGeometry, .surface: AlpsShaders.plantSurface, .fragment: AlpsShaders.fragment], light: AlpsShaders.leafLight)
             m.setValue(P(t), forKey: "leafTex")
             for (k, v) in [("leafPx", Double(t.width)), ("reachNear", near), ("reachFar", far), ("swayBy", sway), ("alphaGain", gain), ("glow", glow),
-                           ("sunNow", 1)] { m.setValue(NSNumber(value: v), forKey: k) }
+                           ("kind", kind), ("bandNear", bands.near), ("bandFar", bands.far)] { m.setValue(NSNumber(value: v), forKey: k) }
             return m
         }
-        let r = AlpsReach(config)
-        treesNear = plant(foliage, near: -1, far: Double(r.near), sway: 0.05, gain: 0.16, glow: 1.6)
-        treesMid = plant(foliage, near: Double(r.near), far: Double(r.mid), sway: 0.05, gain: 0.20, glow: 1.6)
-        treesFar = plant(far, near: Double(r.mid), far: Double(r.trees), sway: 0, gain: 0.16, glow: 1.0)
-        self.grass = plant(foliage, near: -1, far: Double(r.grass), sway: 0.05, gain: 0.14, glow: 1.2)
+        let near = Double(r.near), mid = Double(r.mid)
+        treesNear = plant(foliage, kind: 0, near: -1, far: near, bands: (0, near * 0.12), sway: 0.05, gain: 0.16, glow: 1)
+        treesMid = plant(foliage, kind: 0, near: near, far: mid, bands: (near * 0.12, mid * 0.09), sway: 0.05, gain: 0.20, glow: 1)
+        treesFar = plant(far, kind: 1, near: mid, far: Double(r.trees), bands: (mid * 0.09, 0), sway: 0, gain: 0.16, glow: 0.7)
+        self.grass = plant(foliage, kind: 2, near: -1, far: Double(r.grass), bands: (0, 0), sway: 0.05, gain: 0.14, glow: 0.9)
 
         signs = Self.pbr()
         signs.diffuse.contents = signImage
         signs.diffuse.mipFilter = .linear
         signs.diffuse.maxAnisotropy = 8
         signs.roughness.contents = 0.45
-        signs.shaderModifiers = [.fragment: AlpsShaders.fragment]
+        signs.shaderModifiers = AlpsShaders.lit([.surface: AlpsShaders.plainSurface, .fragment: AlpsShaders.fragment])
+        for m in [ground, wideGround, verge, road, built, signs, treesNear, treesMid, treesFar, self.grass] { sun.bind(m) }
+        // (A material that may drop a point costs the hidden-surface work of the whole mesh: only while parts change over.)
+        func twin(_ m: SCNMaterial) -> SCNMaterial {
+            let c = m.copy() as! SCNMaterial
+            c.shaderModifiers?[.surface] = AlpsShaders.fading(m.shaderModifiers![.surface]!)
+            c.setValue(NSNumber(value: Float(0)), forKey: "fadeFrom")
+            c.setValue(NSNumber(value: Float(1)), forKey: "fadeTo")
+            return c
+        }
+        faders = [.photo: twin(ground), .wide: twin(wideGround), .verge: twin(verge), .road: twin(road), .built: twin(built)]
+    }
+
+    /// A twin of its own for a part that will come and go. Any thread.
+    func fader(_ s: Stuff, like m: SCNMaterial? = nil) -> SCNMaterial {
+        let c = faders[s]!.copy() as! SCNMaterial
+        if s == .photo, let m { for k in ["photoTex", "photoUV"] { c.setValue(m.value(forKey: k), forKey: k) } }
+        return c
     }
 
     /// Value noise for `AlpsShaders.texLib`, 32 units a side and tiling: three octaves in red, the first alone in green.
@@ -286,6 +319,37 @@ final class AlpsMaterials {
         let k = (1 - 2 * photo.inset) / AlpsTile.size
         m.setValue(NSValue(scnVector4: SCNVector4(k, k, photo.inset - t.x0 * k, photo.inset - t.z0 * k)), forKey: "photoUV")
         return m
+    }
+
+    /// A material that not everything shares comes into the world, or leaves it.
+    func shown(_ m: SCNMaterial) {
+        live[ObjectIdentifier(m)] = m
+        sun.place(m)
+    }
+    func gone(_ m: SCNMaterial) { live[ObjectIdentifier(m)] = nil }
+    /// Whether only one part wears it.
+    func isOwn(_ m: SCNMaterial) -> Bool { !shared.contains(ObjectIdentifier(m)) }
+    private lazy var shared = Set(all.map(ObjectIdentifier.init))
+
+    /// The sun's maps have moved. (Not `ground`: it is being copied on other threads, and its copies are told when shown.)
+    func placeSun() {
+        for m in [wideGround, verge, road, built, signs] + plants + riders { sun.place(m) }
+        for m in live.values { sun.place(m) }
+    }
+
+    private var riders: [SCNMaterial] = []
+
+    /// The rider, too, rides through the shade of trees and walls.
+    func dress(_ materials: [SCNMaterial]) {
+        riders = materials
+        for m in materials {
+            let own = m.shaderModifiers?[.surface]
+            m.shaderModifiers?[.surface] = AlpsShaders.riderSurface
+            if AlpsShaders.hasLightHook { m.shaderModifiers?[.lightingModel] = AlpsShaders.riderLight(coat: (m.clearCoat.contents as? NSNumber)?.doubleValue ?? 0,
+                                                                       coatRough: (m.clearCoatRoughness.contents as? NSNumber)?.doubleValue ?? 0.05) }
+            assert(own == RiderMaterials.skySurface, "the rider's surface has changed: riderSurface must follow it")
+            sun.bind(m)
+        }
     }
 
     var plants: [SCNMaterial] { [treesNear, treesMid, treesFar, grass] }

@@ -86,6 +86,7 @@ struct CourseSceneView: UIViewRepresentable {
                 let rider = await riderRig
                 // Too fine for a shadow map held still (`setSpokeShadows`).
                 rider.setSpokeShadows(!world.holdsShadowMap)
+                world.dressRider(rider.skyMaterials)
                 let built = CACurrentMediaTime()
                 try Task.checkCancellation()
                 // In the scene before it is prepared, so the rider's materials

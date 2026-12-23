@@ -279,7 +279,7 @@ final class AlpsPhotos: @unchecked Sendable {
         let cool = max(p.z - p.x * 0.78, 0) * (1 - 0.8 * smoothstepF(0.22, 0.45, l))
         let q = p + SIMD3(0.38, -0.04, -0.92) * cool
         let grass = smoothstepF(1.25, 1.85, q.y / max(q.z, 0.004)) * smoothstepF(0.09, 0.24, l)
-        return q * (1 + 0.7 * (1 - smoothstepF(0, 0.11, l))) * (SIMD3(1, 1, 1) + (SIMD3(0.44, 0.47, 0.50) - 1) * grass)
+        return q * (1 + 0.7 * (1 - smoothstepF(0, 0.11, l))) * (SIMD3(1, 1, 1) + (SIMD3(0.45, 0.455, 0.34) - 1) * grass)
     }
 
     private let dir: URL

@@ -4,9 +4,10 @@
 # ///
 """Procedural ground and plants for the alpine world (the Stelvio). No photos, no downloaded assets.
 
-    uv run --script scripts/courses/textures/bake_alps.py [ground] [foliage] [trees]
+    uv run --script scripts/courses/textures/bake_alps.py [ground] [wall] [foliage] [trees]
 
 - cj_alps_{grass,rock,gravel,snow}.rgbz: tiling detail, R, G = normal, B = brightness about 0.5, A = height
+- cj_alps_wall.rgbz: 6.4 x 3.2 m of coursed masonry, the same four; the joints lie below 0.2 in A
 - cj_alps_foliage.png: 4 x 4 sprites of 512 px (see SPRITES), straight alpha, colour carried past the edges
 - cj_alps_trees.bin: tree meshes of unit height, near and middle detail (see `save_trees`)
 - cj_alps_impostor.png: 8 x 2 pictures of those trees for the distance
@@ -29,7 +30,7 @@ from texlib import fbm  # noqa: E402
 
 OUT = Path(__file__).resolve().parents[3] / "CycleJames" / "Resources" / "CourseTextures"
 SPRITES = ["spruce", "spruce2", "larch", "arolla", "mugo", "leaves", "grass", "flowers",
-           "sedge", "bark", "spruceTop", "fern", "leaves2", "heath", "", ""]
+           "sedge", "bark", "spruceTop", "fern", "leaves2", "heath", "spruceHang", "larchHang"]
 SPRUCE, LARCH, AROLLA, BROADLEAF, MUGO = range(5)
 
 
@@ -139,6 +140,60 @@ def bake_ground():
     (OUT / "cj_alps_snow.rgbz").write_bytes(struct.pack("<II", m, m) + deflate(a.tobytes()))
 
 
+def bake_wall():
+    """The pass road's walls: squared blocks of gneiss and marble, their faces left rough from the chisel, in courses that
+    the masons let run a little uneven; mortar drawn back, here and there smeared over."""
+    r = np.random.default_rng(77)
+    W, H, mx = 2048, 1024, 320            # texels, and texels a metre
+    y, x = np.mgrid[0:H, 0:W].astype(np.float32)
+    # The joints wander: one warp for the whole wall.
+    wx = (fbm(H, W, 6, 4, r) - .5) * 26 + (fbm(H, W, 40, 3, r) - .5) * 9
+    wy = (fbm(H, W, 5, 4, r) - .5) * 34 + (fbm(H, W, 40, 3, r) - .5) * 9
+    X, Y = (x + wx) % W, (y + wy) % H
+    rows = []
+    while sum(rows) < H - 50: rows.append(r.uniform(.17, .34) * mx)
+    rows = np.array(rows) * H / sum(rows); tops = np.r_[0, np.cumsum(rows)]
+    edge = np.full((H, W), 1e9, np.float32); val = np.zeros((H, W), np.float32); hue = val.copy(); face = val.copy()
+    n1, n2 = fbm(H, W, 22, 5, r, gain=.6), fbm(H, W, 90, 3, r)
+    for k, h in enumerate(rows):
+        inrow = (Y >= tops[k]) & (Y < tops[k + 1])
+        cuts = [0.]
+        while cuts[-1] < W - 60: cuts.append(cuts[-1] + r.uniform(.9, 2.6) * h)
+        cuts = np.array(cuts) * W / cuts[-1]
+        shift = r.uniform(0, W)
+        U = (X + shift) % W
+        for a, b in zip(cuts, cuts[1:]):
+            two = r.random() < .22 and h > .24 * mx       # now and then two thin stones make up one height
+            halves = [(tops[k], tops[k] + h * r.uniform(.42, .58)), None] if two else [(tops[k], tops[k + 1])]
+            if two: halves[1] = (halves[0][1], tops[k + 1])
+            for lo, hi in halves:
+                m = inrow & (U >= a) & (U < b) & (Y >= lo) & (Y < hi)
+                if not m.any(): continue
+                u, v = U[m], Y[m]
+                cut = r.uniform(2, 9, 4)                 # corners knocked off
+                e = np.minimum(np.minimum(u - a, b - u), np.minimum(v - lo, hi - v))
+                for (cx, cy), c in zip(((a, lo), (b, lo), (a, hi), (b, hi)), cut):
+                    e = np.minimum(e, (np.abs(u - cx) + np.abs(v - cy) - c * 2.2) * .7)
+                edge[m] = e
+                val[m] = r.random(); hue[m] = r.random()
+                # A few broad planes meet in the face, as the pitching tool left them.
+                cu, cv = (u - (a + b) / 2) / (b - a), (v - (lo + hi) / 2) / (hi - lo)
+                f = np.full(u.shape, 9., np.float32)
+                for _ in range(int(r.integers(3, 6))):
+                    t = r.uniform(0, 2 * math.pi)
+                    f = np.minimum(f, r.uniform(.55, .9) - (cu * math.cos(t) + cv * math.sin(t)) * r.uniform(.2, 1.0))
+                face[m] = f
+    e = edge + (n2 - .5) * 7 + (n1 - .5) * 7
+    stone = np.clip((e - 1.6) / 9, 0, 1) ** .6
+    h = stone * (.42 + .34 * np.clip(face, 0, 1) + .34 * (n1 - .5) + .12 * (n2 - .5)) + (1 - stone) * (.10 + .10 * n2)
+    smear = np.clip((fbm(H, W, 8, 4, r) - .60) * 8, 0, 1) * np.clip(1 - e / 40, 0, 1)
+    h = h * (1 - smear * .5) + .26 * smear
+    lum = .5 + stone * ((val - .5) * .46 + (n1 - .5) * .34 + (n2 - .5) * .18 + (hue > .86) * .10) + (1 - stone) * (.05 + (n2 - .5) * .2)
+    lum -= .20 * np.exp(-((e - 1.6) / 4) ** 2)              # the dark line where stone and mortar part
+    h = np.clip(gaussian_filter(h, .7, mode="wrap"), 0, 1)
+    save_detail("cj_alps_wall", h, np.clip(lum - lum.mean() + .5, .02, .98), 11.0)
+
+
 # ---------------------------------------------------------------- sprites
 
 S = 512
@@ -246,53 +301,85 @@ def tufts(seed, col, tip, count, nl, width, spread, per=26, stem=True):
     return p.image()
 
 
-def leaf_cluster(seed, col, tip, count, size):
+def hanging(seed, col, tip, count, nl, step, width, long, gap=0.):
+    """The curtain under a bough, seen from the side: twigs hanging from its stem (the sprite's upper edge)."""
     r = np.random.default_rng(seed)
     p = Pen()
-    for _ in range(16):
-        a = r.uniform(0, 2 * math.pi); q = r.uniform(.15, .4)
-        p.line([(.5, .5), (.5 + math.cos(a) * q, .5 + math.sin(a) * q)], [.24, .19, .13], .005)
-    for k in np.sort(r.random(count)):
-        a = r.uniform(0, 2 * math.pi)
-        q = .43 * math.sqrt(r.random()) * (1 + .1 * math.sin(a * 5 + seed))
-        x, y = .5 + math.cos(a) * q, .5 + math.sin(a) * q
-        l, w, t = size * r.uniform(.7, 1.2), size * r.uniform(.32, .5), r.uniform(0, 2 * math.pi)
-        c = [(u * (1 - k) + v * k) * (.5 + .65 * k) * r.uniform(.8, 1.2) for u, v in zip(col, tip)]
-        pts = []
-        for u in np.linspace(0, 1, 7):
-            pts.append((u, math.sin(math.pi * u ** .8) * w / l * .5))
-        ring = pts + [(u, -v) for u, v in pts[::-1]]
-        ct, st = math.cos(t), math.sin(t)
-        p.blob([(x + (u * ct - v * st) * l, y + (u * st + v * ct) * l) for u, v in ring], c)
-        p.line([(x, y), (x + ct * l * .9, y + st * l * .9)], [min(u * 1.25, 1) for u in c], .0016)
+    # In tassels, a few twigs each, with air between them that is still there when the tree is far off.
+    tassel = [(.03 + .93 * (q + r.uniform(-.25, .25)) / count, r.uniform(.45, 1.05), r.normal(.05, .05)) for q in range(count) if r.random() > gap]
+    for layer in range(3):
+        for x0, l0, dx0 in tassel:
+            x = x0 + r.normal(0, .010)
+            l = long * (.30 + .70 * math.sin(math.pi * min(max(x * .86 + .10, 0), 1)) ** .7) * l0 * r.uniform(.72, 1.04)
+            f = (.50, .74, 1.)[layer]
+            dx = dx0 + r.normal(0, .012)
+            a, m, b = (x, .985), (x + dx * .3, .985 - l * .5), (x + dx, .985 - l)
+            p.line([a, m, b], [.17, .12, .08], .0032)
+            needles(p, a, m, r, nl * .9, step, [c * f for c in col], width, (22, 60))
+            needles(p, m, b, r, nl, step, [c * f for c in tip], width, (18, 52))
+            for u in (.25, .45, .65, .82):
+                o = (a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u)
+                sd = 1 if r.random() < .5 else -1
+                e = (o[0] + sd * l * .16 * r.uniform(.6, 1.2), o[1] - l * .22 * r.uniform(.7, 1.2))
+                needles(p, o, e, r, nl * .85, step * 1.1, [c * f for c in tip], width, (22, 58))
+    p.line([(0, .985), (.97, .985)], [.20, .14, .09], .010)
     return p.image()
 
 
-def grass_tuft(seed, cols, count, h, flowers=None, heads=0.):
+def leaf_cluster(seed, col, tip, count, size, twigs=16):
+    """A spray of leaves: twigs that fork from the middle, leaves in bunches along them, the undermost dark."""
+    r = np.random.default_rng(seed)
+    p = Pen()
+    ends = []
+    for k in range(twigs):
+        a = 2 * math.pi * (k + r.uniform(-.3, .3)) / twigs
+        q = r.uniform(.26, .44)
+        a2 = a + r.normal(0, .35)
+        m = (.5 + math.cos(a) * q * .5, .5 + math.sin(a) * q * .5); e = (m[0] + math.cos(a2) * q * .5, m[1] + math.sin(a2) * q * .5)
+        p.line([(.5, .5), m, e], [.21, .17, .12], .0045)
+        ends.append((m, e))
+    for k in np.sort(r.random(count)):
+        m, e = ends[r.integers(len(ends))]
+        u = r.random() ** .62 * 2
+        o, q, u = ((.5, .5), m, u) if u < 1 else (m, e, u - 1)
+        x = o[0] + (q[0] - o[0]) * u + r.normal(0, .040); y = o[1] + (q[1] - o[1]) * u + r.normal(0, .040)
+        l = size * r.uniform(.65, 1.2); w = l * r.uniform(.42, .72); t = r.uniform(0, 2 * math.pi)
+        c = [(u1 * (1 - k) + v1 * k) * (.42 + .70 * k) * r.uniform(.82, 1.18) for u1, v1 in zip(col, tip)]
+        c[0] *= r.uniform(.9, 1.16)
+        ring = [(u1, math.sin(math.pi * u1 ** .8) * w / l * .5) for u1 in np.linspace(0, 1, 6)]
+        ring += [(u1, -v1) for u1, v1 in ring[::-1]]
+        ct, st = math.cos(t), math.sin(t)
+        p.blob([(x + (u1 * ct - v1 * st) * l, y + (u1 * st + v1 * ct) * l) for u1, v1 in ring], c)
+    return p.image()
+
+
+def grass_tuft(seed, cols, count, h, flowers=None, heads=0., blade=.0058, share=.10):
+    """Fine blades, the back ones darker; seed heads on some, small flowers at different heights."""
     r = np.random.default_rng(seed)
     p = Pen()
     fl = []
     for q in range(count):
-        x = .5 + r.normal(0, .17); lean = r.normal(0, .17) + (x - .5) * .55
-        hh = h * r.uniform(.45, 1.) * (1 - .8 * abs(x - .5))
+        x = .5 + r.normal(0, .20); lean = r.normal(0, .15) + (x - .5) * .55
+        hh = h * r.uniform(.35, 1.) * (1 - .7 * abs(x - .5))
         k = q / count
-        c = np.array(cols[r.integers(len(cols))]) * (.45 + .7 * k) * r.uniform(.85, 1.15)
+        c = np.array(cols[r.integers(len(cols))]) * (.42 + .70 * k) * r.uniform(.82, 1.18)
         pts = [(x + lean * u ** 1.8, .005 + hh * u) for u in np.linspace(0, 1, 7)]
-        w = .0085 * r.uniform(.7, 1.3)
+        w = blade * r.uniform(.7, 1.35)
         for m in range(6):
-            p.line(pts[m:m + 2], c * (.62 + .075 * m), w * (1 - m / 7))
+            p.line(pts[m:m + 2], c * (.60 + .08 * m), w * (1 - m / 7.5))
         if r.random() < heads:
-            p.line([pts[-1], (pts[-1][0] + lean * .1, pts[-1][1] + .06)], [.62, .55, .36], .012)
-        if flowers and r.random() < .2:
-            fl.append(pts[-1])
-    for x, y in fl:
-        col = flowers[r.integers(len(flowers))]
-        R = r.uniform(.02, .032)
-        n = 7
-        for a in np.arange(n) / n * 2 * math.pi + r.random():
-            p.blob([(x, y), (x + R * math.cos(a - .3), y + R * .8 * math.sin(a - .3)), (x + 1.2 * R * math.cos(a), y + R * .95 * math.sin(a)),
-                    (x + R * math.cos(a + .3), y + R * .8 * math.sin(a + .3))], np.array(col) * r.uniform(.85, 1.1))
-        p.blob([(x + .3 * R * math.cos(a), y + .3 * R * math.sin(a)) for a in np.arange(8) / 8 * 6.28], (.93, .74, .18))
+            t = pts[-1]
+            for u in np.linspace(0, 1, 9):
+                o = (t[0] + lean * .10 * u, t[1] + .07 * u)
+                p.line([o, (o[0] + r.normal(0, .010), o[1] + .012)], np.array([.56, .49, .31]) * r.uniform(.75, 1.15), .0042)
+        if flowers and r.random() < share:
+            fl.append((pts[-1], flowers[r.integers(len(flowers))]))
+    for (x, y), col in fl:
+        R = r.uniform(.009, .017); flat = r.uniform(.35, .8)
+        for a in np.arange(8) / 8 * 2 * math.pi + r.random():
+            p.blob([(x, y), (x + R * math.cos(a - .32), y + R * flat * math.sin(a - .32)), (x + 1.15 * R * math.cos(a), y + 1.15 * R * flat * math.sin(a)),
+                    (x + R * math.cos(a + .32), y + R * flat * math.sin(a + .32))], np.array(col) * r.uniform(.78, 1.05))
+        p.blob([(x + .32 * R * math.cos(a), y + .32 * R * flat * math.sin(a)) for a in np.arange(8) / 8 * 6.28], (.80, .62, .16))
     return p.image()
 
 
@@ -309,19 +396,21 @@ def bark(seed):
 
 def bake_foliage():
     G = dict(
-        spruce=conifer_branch(3, (.105, .175, .085), (.20, .31, .13), 17, .032, .0052, .0027, -.10),
-        spruce2=conifer_branch(9, (.095, .155, .08), (.165, .26, .115), 14, .034, .0055, .0028, -.16, gap=.16),
-        larch=conifer_branch(5, (.27, .37, .13), (.44, .56, .21), 13, .026, .0070, .0025, -.12, gap=.10, nspread=(25, 85)),
-        arolla=tufts(7, (.11, .18, .11), (.25, .36, .22), 95, .100, .0036, .44),
-        mugo=tufts(8, (.11, .18, .07), (.26, .37, .14), 120, .085, .0040, .46),
-        leaves=leaf_cluster(11, (.16, .26, .07), (.38, .53, .17), 300, .085),
-        leaves2=leaf_cluster(12, (.20, .29, .10), (.47, .57, .24), 420, .058),
-        grass=grass_tuft(21, [(.30, .43, .13), (.37, .49, .17), (.45, .52, .22)], 130, .95, heads=.10),
-        flowers=grass_tuft(22, [(.29, .43, .14), (.36, .48, .17)], 100, .85,
-                           flowers=[(.97, .96, .93), (.96, .80, .16), (.62, .40, .78), (.86, .36, .55)]),
-        sedge=grass_tuft(23, [(.52, .49, .25), (.42, .45, .20), (.62, .56, .33)], 120, .72, heads=.05),
-        heath=leaf_cluster(24, (.17, .20, .09), (.42, .33, .22), 520, .034),
-        fern=conifer_branch(31, (.22, .36, .10), (.38, .52, .18), 22, .022, .0075, .0065, 0., nspread=(60, 80)),
+        spruce=conifer_branch(3, (.115, .165, .092), (.205, .275, .135), 14, .026, .0048, .0026, -.10),
+        spruce2=conifer_branch(9, (.105, .150, .088), (.180, .240, .120), 12, .027, .0050, .0026, -.16, gap=.15),
+        larch=conifer_branch(5, (.21, .29, .12), (.35, .44, .19), 14, .024, .0066, .0024, -.12, gap=.12, nspread=(25, 85)),
+        arolla=tufts(7, (.11, .165, .11), (.23, .32, .20), 110, .090, .0034, .44),
+        mugo=tufts(8, (.11, .165, .08), (.24, .325, .145), 150, .072, .0036, .46),
+        leaves=leaf_cluster(11, (.14, .205, .075), (.33, .43, .17), 1100, .046),
+        leaves2=leaf_cluster(12, (.17, .23, .10), (.39, .47, .22), 1250, .040, twigs=19),
+        grass=grass_tuft(21, [(.265, .350, .120), (.31, .395, .145), (.36, .42, .175), (.45, .45, .25)], 260, .95, heads=.07),
+        flowers=grass_tuft(22, [(.265, .350, .125), (.32, .405, .150), (.375, .43, .19)], 230, .85,
+                           flowers=[(.93, .92, .88), (.93, .92, .88), (.92, .74, .14), (.92, .74, .14), (.52, .38, .70), (.74, .36, .50)]),
+        sedge=grass_tuft(23, [(.48, .45, .26), (.39, .41, .21), (.57, .51, .33)], 230, .72, heads=.08),
+        heath=leaf_cluster(24, (.16, .185, .095), (.36, .31, .21), 1300, .026, twigs=22),
+        fern=conifer_branch(31, (.20, .31, .11), (.33, .44, .18), 24, .022, .0070, .0055, 0., nspread=(60, 80)),
+        spruceHang=hanging(33, (.100, .145, .083), (.190, .255, .125), 11, .023, .0050, .0027, .86, gap=.08),
+        larchHang=hanging(35, (.20, .28, .12), (.34, .43, .19), 10, .019, .0066, .0024, .50, gap=.15),
         bark=bark(41))
     top = Pen()
     r = np.random.default_rng(51)
@@ -407,38 +496,68 @@ def bough(t, sprite, o, az, L, W, up, sag, vee, segs, ao0, flip):
     t.add(pts, nrm, uv, ao, sw, f)
 
 
+def curtain(t, sprite, o, az, L, up, sag, drop, segs, ao0, flip):
+    """What hangs from a bough: an upright card under its stem."""
+    d = np.array([math.cos(az), 0, math.sin(az)]); s = np.array([-d[2], 0, d[0]]) * (-1 if flip else 1)
+    pts, nrm, uv, ao, sw = [], [], [], [], []
+    for q in range(segs + 1):
+        u = .06 + .92 * q / segs
+        c = np.array(o) + d * L * u * math.cos(up) + np.array([0, L * (math.sin(up) * u - sag * u * u + .16 * sag * max(u - .6, 0) * 2.5), 0])
+        for e in (0, 1):
+            p = c - np.array([0, drop * e, 0])
+            pts.append(p); nrm.append(d * .55 + s * .55 + np.array([0, .30 - .25 * e, 0]))
+            uv.append(cell(sprite, u, .985 - .97 * e)); ao.append((ao0 + (1 - ao0) * u ** .8) * (.92 - .20 * e)); sw.append(u * (.7 + .5 * e))
+    f = []
+    for q in range(segs):
+        a, b, c, g = q * 2, q * 2 + 1, q * 2 + 2, q * 2 + 3
+        f += [(a, b, c), (b, g, c)]
+    t.add(pts, nrm, uv, ao, sw, f)
+
+
+# How each conifer has grown: how wide, how bare its foot, how ragged, and a lean.
+HABIT = {61: (.112, .05, .16, .010), 62: (.140, .16, .26, .016), 63: (.168, .03, .20, .008), 71: (.150, .15, .30, .020), 72: (.128, .24, .34, .026),
+         81: (.185, .10, .24, .020), 82: (.165, .20, .30, .030)}
+
+
 def conifer(seed, sp, detail):
     """Unit height. detail 0 near, 1 middle."""
     r = np.random.default_rng(seed)
     t = Tree()
-    trunk(t, 1., {SPRUCE: .013, LARCH: .015, AROLLA: .017}[sp], 6 if detail == 0 else 4, 4 if detail == 0 else 2)
-    whorls, per, segs = {0: (17, 6, 2), 1: (8, 5, 1)}[detail]
-    if sp == LARCH: whorls = int(whorls * .85)
-    if sp == AROLLA: whorls, per = int(whorls * .95), per + 1
-    base = {SPRUCE: .07, LARCH: .16, AROLLA: .12}[sp]
-    wide = {SPRUCE: .150, LARCH: .165, AROLLA: .185}[sp] * r.uniform(.9, 1.12)
+    wide, base, ragged, lean = HABIT[seed]
+    ln = r.uniform(0, 2 * math.pi); bend = (math.cos(ln) * lean, math.sin(ln) * lean)
+    trunk(t, 1., {SPRUCE: .0125, LARCH: .014, AROLLA: .017}[sp], 6 if detail == 0 else 4, 5 if detail == 0 else 2, bend)
+    whorls, per, segs = {0: (30, 5, 2), 1: (11, 5, 1)}[detail]
+    if sp == LARCH: whorls = int(whorls * .9)
+    if sp == AROLLA: whorls, per = int(whorls * .85), per + 1
     total = whorls * per
+    # One side has had more light than the other.
+    sun = r.uniform(0, 2 * math.pi)
     for q in range(total):
         # One bough at a time round the stem by the golden angle, bunched a little into whorls.
-        f = np.clip((q + .5 + r.normal(0, per * .30)) / total, .004, .996)
-        y = base + (.985 - base) * f ** .92
+        f = np.clip((q + .5 + r.normal(0, per * .35)) / total, .004, .996)
+        y = base + (.985 - base) * f ** .94
         k = (y - base) / (1 - base)
-        shape = {SPRUCE: (1 - k) ** .82 * (.82 + .18 * min(k * 8, 1)), LARCH: (1 - k) ** .72 * (.7 + .3 * min(k * 5, 1)),
-                 AROLLA: (1 - k ** 2.4) ** .8 * (.72 + .28 * min(k * 5, 1))}[sp]
-        az = q * 2.39996 + r.normal(0, .25)
-        L = (wide * shape + .016) * r.uniform(.68, 1.18)
-        up = {SPRUCE: -.24 + .80 * k ** 1.5, LARCH: -.05 + .5 * k, AROLLA: .12 + .55 * k}[sp] + r.normal(0, .10)
-        sag = {SPRUCE: .36, LARCH: .22, AROLLA: -.10}[sp] * (1 - .6 * k)
-        W = L * {SPRUCE: .92, LARCH: .88, AROLLA: .98}[sp] * (1.0 if detail == 0 else 1.5)
+        shape = {SPRUCE: (1 - k) ** .80 * (.72 + .28 * min(k * 7, 1)), LARCH: (1 - k) ** .66 * (.60 + .40 * min(k * 4, 1)),
+                 AROLLA: (1 - k ** 2.4) ** .8 * (.66 + .34 * min(k * 5, 1))}[sp]
+        az = q * 2.39996 + r.normal(0, .30)
+        L = (wide * shape * (1 + .14 * math.cos(az - sun)) + .014) * (1 + r.normal(0, ragged)) * (.55 if r.random() < ragged * .35 else 1)
+        L = max(L, .012)
+        up = {SPRUCE: -.30 + .95 * k ** 1.4, LARCH: -.08 + .55 * k, AROLLA: .12 + .55 * k}[sp] + r.normal(0, .13)
+        sag = {SPRUCE: .30, LARCH: .20, AROLLA: -.10}[sp] * (1 - .6 * k) * r.uniform(.6, 1.4)
+        W = L * {SPRUCE: .80, LARCH: .80, AROLLA: .98}[sp] * (1.0 if detail == 0 else 1.45)
         sprite = {SPRUCE: "spruce" if r.random() < .6 else "spruce2", LARCH: "larch", AROLLA: "arolla"}[sp]
-        bough(t, sprite, (0, y, 0), az, L, W, up, sag, {SPRUCE: 1.05, LARCH: .95, AROLLA: .6}[sp] * r.uniform(.8, 1.2),
-              segs, .34 + .2 * k, r.random() < .5)
+        o = (bend[0] * y * y, y, bend[1] * y * y)
+        ao0, flip = .26 + .24 * k, r.random() < .5
+        bough(t, sprite, o, az, L, W, up, sag, {SPRUCE: .75, LARCH: .8, AROLLA: .6}[sp] * r.uniform(.6, 1.3), segs, ao0, flip)
+        if sp != AROLLA:
+            drop = L * {SPRUCE: .50, LARCH: .55}[sp] * (1 - .35 * k) * r.uniform(.75, 1.25) * (1 if detail == 0 else 1.25) + .006
+            curtain(t, {SPRUCE: "spruceHang", LARCH: "larchHang"}[sp], o, az, L, up, sag, drop, segs, ao0, flip)
     # The leader: two crossed cards.
-    w, h0 = {SPRUCE: (.052, .86), LARCH: (.05, .87), AROLLA: (.07, .88)}[sp]
+    w, h0 = {SPRUCE: (.042, .87), LARCH: (.046, .88), AROLLA: (.07, .88)}[sp]
     name = {SPRUCE: "spruceTop", LARCH: "larch", AROLLA: "arolla"}[sp]
     for a in (0, math.pi / 2):
         d = np.array([math.cos(a), 0, math.sin(a)]) * w
-        pts = [np.array([0, h0, 0]) - d, np.array([0, h0, 0]) + d, np.array([0, 1.005, 0]) + d, np.array([0, 1.005, 0]) - d]
+        pts = [np.array([bend[0] * h * h, h, bend[1] * h * h]) + e * d for h, e in ((h0, -1), (h0, 1), (1.005, 1), (1.005, -1))]
         uv = [cell(name, 0, 0), cell(name, 1, 0), cell(name, 1, 1), cell(name, 0, 1)] if name == "spruceTop" else \
             [cell(name, 0, 0), cell(name, 0, 1), cell(name, 1, 1), cell(name, 1, 0)]
         t.add(pts, [p * [1, 0, 1] * 8 + [0, .8, 0] for p in pts], uv, [.6, .6, 1, 1], [0, 0, 1, 1], [(0, 1, 2), (0, 2, 3)])
@@ -446,35 +565,42 @@ def conifer(seed, sp, detail):
 
 
 def leafy(seed, detail, bush=False, sprite=("leaves", "leaves2"), wide=.30):
+    """A crown made of a dozen smaller ones, each a shell of leaf sprays: gaps between them, lobes against the sky."""
     r = np.random.default_rng(seed)
     t = Tree()
-    n = {0: 110, 1: 26}[detail] if not bush else {0: 40, 1: 13}[detail]
+    n = {0: 190, 1: 46}[detail] if not bush else {0: 90, 1: 22}[detail]
     if not bush:
-        trunk(t, .62, .024, 6 if detail == 0 else 4, 3)
-        c, rad = np.array([0, .60, 0]), np.array([wide, .39, wide])
+        trunk(t, .62, .020, 6 if detail == 0 else 4, 3, (r.normal(0, .03), r.normal(0, .03)))
+        c, rad = np.array([0, .60, 0]), np.array([wide, .38, wide])
     else:
-        c, rad = np.array([0, .42, 0]), np.array([wide, .50, wide])
-    size = {0: .185, 1: .36}[detail] * (1.0 if not bush else 2.5 * (wide / .8) ** .5)
+        c, rad = np.array([0, .38, 0]), np.array([wide, .46, wide])
+    lobes = []
+    count = 13 if not bush else 9
+    for k in range(count):
+        y = 1 - 2 * (k + .5) / count; a = k * 2.39996 + r.normal(0, .5); q = math.sqrt(1 - y * y)
+        v = np.array([math.cos(a) * q, y, math.sin(a) * q]) * r.uniform(.42, .74)
+        lobes.append((c + v * rad, r.uniform(.34, .52) * (1.25 if bush else 1)))
+    size = {0: .150, 1: .30}[detail] * (1.0 if not bush else 2.3 * (wide / .8) ** .5)
     for k in range(n):
-        y = 1 - 2 * (k + .5) / n
-        a = k * 2.39996 + r.normal(0, .2)
-        q = math.sqrt(1 - y * y)
-        v = np.array([math.cos(a) * q, y, math.sin(a) * q])
-        rr = r.uniform(.62, .95)
-        lump = 1 + .16 * math.sin(a * 3 + seed) * math.cos(y * 4 + seed)
-        p = c + v * rad * rr * lump
-        if bush: p[1] = max(p[1], .12)
-        nrm = v * [1, 1, 1] + [0, .25, 0]; nrm = nrm / np.linalg.norm(nrm)
-        # A card facing outwards, tipped at random.
-        z = nrm + r.normal(0, .55, 3); z /= np.linalg.norm(z)
+        o, q = lobes[k % count]
+        v = r.standard_normal(3); v /= np.linalg.norm(v)
+        out = (o - c) / rad
+        if np.dot(v, out) < -.25: v = -v                 # none inside, where nothing would see them
+        p = o + v * rad * q * r.uniform(.72, 1.0)
+        if bush: p[1] = max(p[1], .10)
+        elif p[1] < .22: p[1] = .22 + r.uniform(0, .06)
+        crown = (p - c) / rad
+        nrm = v * .6 + crown * .6 + [0, .25, 0]; nrm = nrm / np.linalg.norm(nrm)
+        z = nrm + r.normal(0, .5, 3); z /= np.linalg.norm(z)
         x = np.cross([0, 1, 0], z); x /= max(np.linalg.norm(x), 1e-6); yv = np.cross(z, x)
         ro = r.uniform(0, 2 * math.pi)
         x, yv = x * math.cos(ro) + yv * math.sin(ro), yv * math.cos(ro) - x * math.sin(ro)
-        w = size * r.uniform(.75, 1.2) * .5
+        w = size * r.uniform(.75, 1.25) * .5
         s = sprite[int(r.random() < .4) % len(sprite)]
         pts = [p + (x * i + yv * j) * w for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-        ao = [np.clip(.42 + .58 * np.linalg.norm((u - c) / rad) ** 1.5 * (.75 + .25 * (u[1] > c[1])), .3, 1) for u in pts]
-        t.add(pts, [nrm * .8 + (u - c) / rad * .4 for u in pts], [cell(s, 0, 0), cell(s, 1, 0), cell(s, 1, 1), cell(s, 0, 1)],
+        ao = [np.clip((.22 + .62 * np.linalg.norm((u - c) / rad) ** 1.6) * (.80 + .28 * (u[1] - c[1]) / rad[1]) + .30 * max(np.dot(u - o, v) / (rad[0] * q), 0) - .05, .16, 1)
+              for u in pts]
+        t.add(pts, [nrm * .8 + (u - o) / (rad * q) * .35 for u in pts], [cell(s, 0, 0), cell(s, 1, 0), cell(s, 1, 1), cell(s, 0, 1)],
               ao, [.8] * 4, [(0, 1, 2), (0, 2, 3)])
     return t
 
@@ -552,7 +678,7 @@ def bake_trees():
 
 
 if __name__ == "__main__":
-    for w in sys.argv[1:] or ["ground", "foliage", "trees"]:
+    for w in sys.argv[1:] or ["ground", "wall", "foliage", "trees"]:
         t0 = time.time()
-        {"ground": bake_ground, "foliage": bake_foliage, "trees": bake_trees}[w]()
+        {"ground": bake_ground, "wall": bake_wall, "foliage": bake_foliage, "trees": bake_trees}[w]()
         print(f"-- {w} {time.time() - t0:.0f} s", flush=True)

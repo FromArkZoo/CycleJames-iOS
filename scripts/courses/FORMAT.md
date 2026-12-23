@@ -252,6 +252,7 @@ Numbers are little-endian. "Deflated" is raw deflate (zlib's -15).
 
 Sun, cloud, snow on the ground, falling snow and how far one sees are all functions of altitude alone
 (`AlpsWeather`, whose numbers the shaders take over), so nothing of the weather is baked.
+Nor are the shadows: the app draws them, from the sun's side, into maps that lie still on the ground (`AlpsSunMap`).
 
 Pipeline: `stelvio_fetch.py` (the province's 2.5 m DTM and DSM and its 2023 orthophoto, Copernicus GLO-30, OSM;
 into `.cache/stelvio`), then `stelvio_build.py`; textures, sky and tree models from `textures/bake_alps.py` and

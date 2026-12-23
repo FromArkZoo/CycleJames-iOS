@@ -1,3 +1,4 @@
+import Metal
 import simd
 import XCTest
 @testable import CycleJames
@@ -130,6 +131,70 @@ final class AlpsTests: XCTestCase {
         let s = AlpsWeather.toSun
         XCTAssertTrue(lib.contains("float3(\(s.x), \(s.y), \(s.z))"))
         XCTAssertEqual(simd_length(s), 1, accuracy: 1e-5)
+    }
+
+    // MARK: Shadows
+
+    /// However the rider moves, a map's texels stay where they are on the ground: its middle goes by whole ones.
+    func test_shadowMapsKeepToTheGround() {
+        var r = WorldRandom(seed: 12)
+        for size in [1024, 1536, 2048] {
+            for k in AlpsSunMap.halves.indices {
+                let texel = 2 * AlpsSunMap.halves[k] / Float(size)
+                for _ in 0..<40 {
+                    let eye = SIMD3<Float>(r.range(-6000, 6000), r.range(900, 2800), r.range(-6000, 6000)), m = AlpsSunMap.middle(eye, level: k, size: size)
+                    for v in [m.x, m.y] { XCTAssertEqual((v / texel).rounded() * texel, v, accuracy: 2e-3) }
+                    XCTAssertLessThan(abs(m.x - simd_dot(eye, AlpsWeather.sunRight)), texel); XCTAssertLessThan(abs(m.y - simd_dot(eye, AlpsWeather.sunUp)), texel)
+                }
+            }
+        }
+        // Each map hands over to the next before it ends, and the next is there by then.
+        for k in 1..<5 { XCTAssertLessThan(AlpsSunMap.halves[k - 1] * AlpsSunMap.fades.to, AlpsSunMap.halves[k] * AlpsSunMap.fades.from) }
+    }
+
+    func test_shadersShareTheShadowMaps() {
+        for list in [AlpsSunMap.halves, AlpsSunMap.depths] {
+            XCTAssertTrue(AlpsShaders.sunLib.contains("{ " + list.map { "\($0)" }.joined(separator: ", ") + " }"))
+        }
+        XCTAssertTrue(AlpsShaders.sunLib.contains("H[k] * \(AlpsSunMap.fades.from), H[k] * \(AlpsSunMap.fades.to)"))
+        XCTAssertTrue(AlpsShaders.hasLightHook, "SceneKit's light stage no longer works as sunLight needs: the shade falls back to the surface's colour")
+    }
+
+    /// A slab ten metres over the ground shades the ground where the sunlight through it lands, in every map, and nothing beside it.
+    func test_shadeFallsAwayFromTheSun() throws {
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice()), size = 1024
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 4, height: 4, mipmapped: false)
+        let blank = try XCTUnwrap(device.makeTexture(descriptor: d))
+        let sun = try XCTUnwrap(AlpsSunMap(device: device, size: size, foliage: blank, impostor: blank, alpha: (0.2, 0.2), handOver: (36, 120, 46)))
+        let at = SIMD3<Float>(500, 1400, -300)
+        var mesh = AlpsMesh.built()
+        mesh.box(SIMD3(0, 10, 0), SIMD3(9, 0, 0), SIMD3(0, 0.5, 0), SIMD3(0, 0, 9), .stone, .one, bottom: true)
+        let v = try XCTUnwrap(mesh.v.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count) })
+        let i = try XCTUnwrap(mesh.i.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count) })
+        var slab = AlpsCaster(kind: .solid, vertices: v, indices: i, count: mesh.i.count, wide: true, stride: mesh.stride, middle: SIMD3(0, 10, 0), radius: 14)
+        slab.origin = at
+        sun.fill(eye: at + SIMD3(3, 2, 5), casters: [slab])
+
+        let w = size * AlpsSunMap.columns, h = size * AlpsSunMap.rows
+        let out = try XCTUnwrap(device.makeBuffer(length: w * h * 2, options: .storageModeShared)), b = try XCTUnwrap(device.makeCommandQueue()?.makeCommandBuffer())
+        let blit = try XCTUnwrap(b.makeBlitCommandEncoder())
+        blit.copy(from: sun.texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: w, height: h, depth: 1),
+                  to: out, destinationOffset: 0, destinationBytesPerRow: w * 2, destinationBytesPerImage: w * h * 2)
+        blit.endEncoding(); b.commit(); b.waitUntilCompleted()
+        let px = out.contents().bindMemory(to: UInt16.self, capacity: w * h)
+        /// As `alSunAt` looks it up: whether something stands between a place and the sun.
+        func shaded(_ p: SIMD3<Float>, _ k: Int) -> Bool {
+            let l = sun.levels[k], texel = 2 * AlpsSunMap.halves[k] / Float(size), place = Int(l.w)
+            let x = Int((simd_dot(p, AlpsWeather.sunRight) - l.x) / texel + Float(size) / 2), y = Int((l.y - simd_dot(p, AlpsWeather.sunUp)) / texel + Float(size) / 2)
+            let stored = Float(px[(place / 3 * size + y) * w + place % 3 * size + x]) / 65_535
+            return stored > (simd_dot(p, AlpsWeather.toSun) - l.z) / AlpsSunMap.depths[k] * 0.5 + 0.5 + 1 / AlpsSunMap.depths[k]
+        }
+        let s = AlpsWeather.toSun, foot = at - SIMD3(s.x, 0, s.z) / s.y * 10
+        for k in 0..<5 {
+            XCTAssertTrue(shaded(foot, k), "map \(k): under the slab, along the sunlight")
+            for off in [SIMD3<Float>(16, 0, 0), SIMD3(-16, 0, 0), SIMD3(0, 0, 16), SIMD3(0, 0, -16)] { XCTAssertFalse(shaded(foot + off, k), "map \(k): beside it") }
+            XCTAssertFalse(shaded(at + SIMD3(0, 11, 0), k), "map \(k): on top of it")
+        }
     }
 
     // MARK: Files
