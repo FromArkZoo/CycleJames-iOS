@@ -282,8 +282,11 @@ Nor are the shadows: the app draws them, from the sun's side, into maps that lie
 Pipeline: `stelvio_fetch.py` (the province's 2.5 m DTM and DSM and its 2023 orthophoto, Copernicus GLO-30, OSM;
 into `.cache/stelvio`), then `stelvio_build.py`, whose steps `range…` (`stelvio_range.py`) make the mountains. Rock, walls, ground, snow and tarmac come from CC0 photo scans:
 `textures/fetch_scans.py` downloads those in `textures/scans.json` (author, page, licence and checksum of each) into
-`.cache/scans`, and `textures/bake_scans.py` turns them into the app's textures. `textures/bake_houses.py` does the
-houses' plaster, timber and roofs (as `texture2d_array`s: SceneKit takes eight textures a material), and
+`.cache/scans`, and `textures/bake_scans.py` turns them into the app's textures. `textures/bake_road.py` does the
+tarmac: 3 m of stones, old and newer, and strips of 32 m of road seen from above with its cracks, patches and rubber,
+and the snow and slush the ploughs leave (`cj_road_*.astcz`; its header has what each channel holds). Where on the road
+they lie, how old each stretch is, how wet and how white, the shader works out (`AlpsTarmac`); `road/stage.zsh` draws
+the road alone on a Mac in seconds. `textures/bake_houses.py` does the houses' plaster, timber and roofs (as `texture2d_array`s: SceneKit takes eight textures a material), and
 `stelvio_houses.py` builds the houses: outlines from OSM, heights and ridges from the DSM, roof colours from the
 orthophoto, and windows, balconies and joinery made up after what is usual there. The plants are scans as well,
 made by `textures/plants` in four steps: `parts.py` cuts twigs, leaves and tufts out of the scanned plants; `grow.py`

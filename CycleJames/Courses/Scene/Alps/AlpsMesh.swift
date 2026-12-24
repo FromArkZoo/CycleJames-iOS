@@ -186,7 +186,8 @@ final class AlpsMaterials {
               let wallColour = textures.metal("cj_alps_wall_colour", srgb: true), let coats = Self.layers(["grass", "meadow", "rock", "gravel", "outcrop", "floor"].map { "cj_alps_\($0)_colour" }, srgb: true, textures, device: device, skip: skip),
               let grains = Self.layers(["cj_alps_grass", "cj_alps_gravel", "cj_alps_cliff"], srgb: false, textures, device: device, skip: skip),
               let fields = Self.layers(["cj_alps_snow", "cj_alps_outcrop", "cj_alps_wood"], srgb: false, textures, device: device, skip: 0),
-              let tar = textures.metal("cj_alps_tar", srgb: false, cap: cap), let tarWear = textures.metal("cj_alps_tar_wear", srgb: false),
+              let stones = Self.stack(AlpsTarmac.stones.map { Self.packed($0, srgb: false, device: device, skip: skip) }, device: device),
+              let strips = Self.stack(AlpsTarmac.strips.map { Self.packed($0, srgb: false, device: device, skip: skip) }, device: device),
               let leaves = Self.packed("cj_alps_plants", srgb: true, device: device, skip: skip), let leafData = Self.packed("cj_alps_plants_data", srgb: false, device: device, skip: skip),
               let far = Self.packed("cj_alps_far", srgb: true, device: device, skip: skip), let farData = Self.packed("cj_alps_far_data", srgb: false, device: device, skip: skip),
               let cube = textures.hdrCube("cj_sky_alp"),
@@ -225,7 +226,7 @@ final class AlpsMaterials {
 
         road = Self.pbr()
         road.shaderModifiers = AlpsShaders.lit([.geometry: AlpsShaders.roadGeometry, .surface: AlpsShaders.roadSurface, .fragment: AlpsShaders.fragment])
-        for (k, t) in [("noiseTex", noise), ("tarTex", tar), ("tarWear", tarWear), ("snowTex", snow)] { road.setValue(P(t), forKey: k) }
+        for (k, t) in [("noiseTex", noise), ("tarTex", stones), ("stripTex", strips), ("grainTex", grains), ("coatTex", coats), ("fieldTex", fields)] { road.setValue(P(t), forKey: k) }
 
         built = Self.pbr()
         built.isDoubleSided = false
@@ -278,6 +279,7 @@ final class AlpsMaterials {
         signs.roughness.contents = 0.45
         signs.shaderModifiers = AlpsShaders.lit([.surface: AlpsShaders.plainSurface, .fragment: AlpsShaders.fragment])
         for m in [ground, wideGround, verge, road, built, signs, treesNear, treesMid, treesFar, self.grass] + houses.all { sun.bind(m) }
+        road.setValue(NSValue(scnVector4: SCNVector4(0, -1e5, 0, 0)), forKey: "riderAt")
         // (A material that may drop a point costs the hidden-surface work of the whole mesh: only while parts change over.)
         func twin(_ m: SCNMaterial) -> SCNMaterial {
             let c = m.copy() as! SCNMaterial
@@ -321,21 +323,22 @@ final class AlpsMaterials {
 
     /// Textures of one size as the layers of one: a material takes no more than eight. (`AlpsShaders.coatLib` has their order.)
     private static func layers(_ names: [String], srgb: Bool, _ textures: WorldTextures, device: MTLDevice, skip: Int) -> MTLTexture? {
-        guard let queue = device.makeCommandQueue(), let cmd = queue.makeCommandBuffer(), let blit = cmd.makeBlitCommandEncoder() else { return nil }
-        var out: MTLTexture?
-        for (k, name) in names.enumerated() {
-            guard let one = srgb ? textures.image(name).flatMap({ textures.metal(image: $0, srgb: true) }) : textures.metal(name, srgb: false), one.mipmapLevelCount > skip else { blit.endEncoding(); return nil }
-            if out == nil {
-                let d = MTLTextureDescriptor()
-                d.textureType = .type2DArray
-                d.pixelFormat = one.pixelFormat
-                (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (one.width >> skip, one.height >> skip, names.count, one.mipmapLevelCount - skip)
-                d.usage = .shaderRead
-                d.storageMode = .private
-                out = device.makeTexture(descriptor: d)
-            }
-            guard let out, out.width == one.width >> skip, out.height == one.height >> skip, out.pixelFormat == one.pixelFormat else { blit.endEncoding(); return nil }
-            blit.copy(from: one, sourceSlice: 0, sourceLevel: skip, to: out, destinationSlice: k, destinationLevel: 0, sliceCount: 1, levelCount: out.mipmapLevelCount)
+        stack(names.map { name in srgb ? textures.image(name).flatMap { textures.metal(image: $0, srgb: true) } : textures.metal(name, srgb: false) }, device: device, skip: skip)
+    }
+
+    static func stack(_ ones: [MTLTexture?], device: MTLDevice, skip: Int = 0) -> MTLTexture? {
+        guard let one = ones.first ?? nil, one.mipmapLevelCount > skip,
+              ones.allSatisfy({ $0.map { ($0.width, $0.height, $0.mipmapLevelCount) == (one.width, one.height, one.mipmapLevelCount) && $0.pixelFormat == one.pixelFormat } ?? false }),
+              let queue = device.makeCommandQueue(), let cmd = queue.makeCommandBuffer(), let blit = cmd.makeBlitCommandEncoder() else { return nil }
+        let d = MTLTextureDescriptor()
+        d.textureType = .type2DArray
+        d.pixelFormat = one.pixelFormat
+        (d.width, d.height, d.arrayLength, d.mipmapLevelCount) = (one.width >> skip, one.height >> skip, ones.count, one.mipmapLevelCount - skip)
+        d.usage = .shaderRead
+        d.storageMode = .private
+        let out = device.makeTexture(descriptor: d)
+        if let out {
+            for (k, t) in ones.enumerated() { blit.copy(from: t!, sourceSlice: 0, sourceLevel: skip, to: out, destinationSlice: k, destinationLevel: 0, sliceCount: 1, levelCount: out.mipmapLevelCount) }
         }
         blit.endEncoding()
         cmd.commit()
@@ -406,7 +409,7 @@ final class AlpsMaterials {
     /// begins. They must be just as they are used later: a material that is double-sided, say, is another program.
     var samples: [(material: SCNMaterial, channels: Int)] {
         func channels(_ s: Stuff) -> Int {
-            switch s { case .range, .road: 2; case .photo, .wide, .verge, .built: 3; case .house: 4 }
+            switch s { case .range: 2; case .photo, .wide, .verge, .built: 3; case .house: 4; case .road: AlpsTarmac.channels }
         }
         let twins = Stuff.allCases.map { s in
             let f = fader(s)
@@ -414,7 +417,7 @@ final class AlpsMaterials {
             f.setValue(NSNumber(value: Float(2)), forKey: "fadeFrom")
             return (f, channels(s))
         }
-        return twins + [(wideGround, 3), (range, 2), (verge, 3), (road, 2), (built, 3), (signs, 1), (flakes, 2)] + (houses.all + plants).map { ($0, 4) }
+        return twins + [(wideGround, 3), (range, 2), (verge, 3), (road, AlpsTarmac.channels), (built, 3), (signs, 1), (flakes, 2)] + (houses.all + plants).map { ($0, 4) }
     }
 
     private var riders: [SCNMaterial] = []

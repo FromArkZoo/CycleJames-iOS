@@ -199,7 +199,7 @@ final class AlpsRoad: @unchecked Sendable {
     }
 
     struct Meshes {
-        var road = AlpsMesh(channels: 2)
+        var road = AlpsMesh(channels: AlpsTarmac.channels)
         var verge = AlpsMesh(channels: 3)
         var built = AlpsMesh.built()
         var origin = SIMD3<Float>.zero
@@ -216,27 +216,23 @@ final class AlpsRoad: @unchecked Sendable {
         m.road.reserve(rows.count * 9, rows.count * 16)
         m.verge.reserve(rows.count * 24, rows.count * 44)
         // The carriageway.
-        let across: [Float] = near ? [-1, -0.86, -0.5, 0, 0.5, 0.86, 1] : [-1, 0, 1]
-        for (q, k) in rows.enumerated() {
-            let c = stations[k], up = simd_normalize(simd_cross(c.right, c.ahead))
-            let covered: Float = corridor.structure[k] == 2 ? 0.45 : 1
-            for a in across {
-                let x = a * c.half
-                let p = c.p + c.right * x - SIMD3(0, 0.012 * abs(x), 0) + (near ? .zero : SIMD3(0, 0.12, 0))
-                m.road.put(p - m.origin, up, SIMD2(x, Float(k)), SIMD2(c.half, covered))
-            }
-            if q > 0 {
-                let w = across.count
-                for a in 0..<(w - 1) {
-                    let b = UInt32((q - 1) * w + a), t = UInt32(q * w + a)
-                    m.road.quad(b, b + 1, t + 1, t)
-                }
-            }
-        }
+        AlpsTarmac.mesh(rows.map(tarmac), near: near, origin: m.origin, into: &m.road)
         for right in [false, true] { verge(&m, rows, right: right, near: near) }
         for right in [false, true] { edge(&m, from, to, right: right, near: near) }
         gallery(&m, from, to)
         return m
+    }
+
+    /// The carriageway at `k`, as its surface needs to know it.
+    private func tarmac(_ k: Int) -> AlpsTarmac.Row {
+        let c = stations[k], a = stations[max(k - 2, 0)].ahead, b = stations[min(k + 2, stations.count - 1)].ahead
+        /// The walls that hold the bank up, the parapets, and the banks of snow before them.
+        func high(_ right: Bool) -> Float {
+            let e = side(k, right: right)
+            return max(Self.head(e), e.edge == .wall ? 0.9 : e.edge == .merlon ? 0.4 : 0, AlpsWeather.bankDepth(c.p.y) * 0.5)
+        }
+        return AlpsTarmac.Row(p: c.p, right: c.right, ahead: c.ahead, half: c.half, s: k, bend: (a.x * b.z - a.z * b.x) / 4,
+                              open: corridor.structure[k] == 2 ? 0.45 : 1, walls: SIMD2(high(false), high(true)))
     }
 
     private func verge(_ m: inout Meshes, _ rows: [Int], right: Bool, near: Bool) {

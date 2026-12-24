@@ -227,9 +227,50 @@ final class AlpsTests: XCTestCase {
                     XCTAssertTrue(mesh.v.allSatisfy(\.isFinite), "\(name) at \(s)")
                     XCTAssertTrue(mesh.i.allSatisfy { Int($0) < mesh.count }, "\(name) at \(s)")
                 }
+                // What the tarmac's pictures run by goes on from one mesh to the next: whole rounds less than the way along the ride,
+                // and few enough of them that a millimetre still counts.
+                for q in stride(from: 0, to: m.road.count, by: 11) {
+                    let o = q * m.road.stride + 6, along = m.road.v[o + 1], here = m.road.v[o + 4]
+                    XCTAssertEqual((along - here).remainder(dividingBy: Float(AlpsTarmac.round)), 0, "at \(s)")
+                    XCTAssertTrue(here >= 0 && here < Float(2 * AlpsTarmac.round), "at \(s)")
+                    XCTAssertLessThan(abs(m.road.v[o + 5]), 0.3, "the sharpest hairpin turns within four metres or so")
+                    XCTAssertTrue(m.road.v[o + 6] >= 0 && m.road.v[o + 7] >= 0)
+                }
                 // The carriageway faces up.
                 for q in stride(from: 0, to: m.road.count, by: 7) { XCTAssertGreaterThan(m.road.v[q * m.road.stride + 4], 0.9) }
             }
+        }
+    }
+
+    /// The tarmac's scans load as the layers its shader counts on, whole and at half size, and noise and strips begin again together.
+    func test_tarmacLoads() throws {
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+        XCTAssertEqual(AlpsTarmac.stones.count, 2); XCTAssertEqual(AlpsTarmac.strips.count, 3)
+        for (names, wide, high) in [(AlpsTarmac.stones, 2048, 2048), (AlpsTarmac.strips, 1024, 4096)] {
+            for skip in [0, 1] {
+                let t = try XCTUnwrap(AlpsMaterials.stack(names.map { AlpsMaterials.packed($0, srgb: false, device: device, skip: skip) }, device: device), "\(names)")
+                XCTAssertEqual([t.width, t.height, t.arrayLength], [wide >> skip, high >> skip, names.count])
+                XCTAssertGreaterThan(t.mipmapLevelCount, 7, "without its smaller copies it would glitter in the distance")
+            }
+        }
+        // Every step the shader takes along the road, in noise (32 to a round) or strips, fits a whole number of times into a round.
+        let steps = try NSRegularExpression(pattern: #"lane \* (?:float2\([\d.]+, ([\d.]+)\)|([\d.]+))|sl \* ([\d.]+)"#), code = AlpsShaders.roadSurface as NSString
+        var met = 0
+        for m in steps.matches(in: code as String, range: NSRange(location: 0, length: code.length)) {
+            let k = try XCTUnwrap((1...3).map { m.range(at: $0) }.first { $0.location != NSNotFound }), step = try XCTUnwrap(Double(code.substring(with: k)))
+            XCTAssertEqual((step * Double(AlpsTarmac.round) / 32).truncatingRemainder(dividingBy: 1), 0, code.substring(with: m.range))
+            met += 1
+        }
+        XCTAssertGreaterThan(met, 6)
+    }
+
+    /// SceneKit binds eight textures of ours to a material. A ninth is dropped without a word, and the shader reads nothing.
+    func test_materialsKeepToEightTextures() {
+        for (name, code) in [("road", AlpsShaders.roadSurface), ("ground", AlpsShaders.groundSurface(wide: false)), ("wide ground", AlpsShaders.groundSurface(wide: true)),
+                             ("range", AlpsShaders.rangeSurface), ("built", AlpsShaders.builtSurface), ("houses", AlpsShaders.houseSurface)] {
+            let own = code.components(separatedBy: "#pragma arguments").last?.components(separatedBy: "#pragma body").first ?? ""
+            let count = own.split(separator: "\n").filter { $0.trimmingCharacters(in: .whitespaces).hasPrefix("texture") }.count
+            XCTAssertTrue((1...8).contains(count), "\(name) has \(count)")
         }
     }
 
