@@ -23,6 +23,7 @@ CLIMB_M = 24300.0      # the climb as it is always quoted, back from the pass
 APPROACH_M = 250.0
 EXIT_M = 160.0
 ONWARD_M = 220          # and the road drawn beyond the end of the ride, down towards Bormio
+BEFORE_M = 96           # and before its start, through Prato (further back the houses stand in it), whole 16 m of `AlpsStreamer`
 START_LL, END_LL = (46.6265, 10.5945), (46.5280, 10.4500)
 
 
@@ -325,7 +326,8 @@ def solve(dtm: np.ndarray, log=print) -> Route:
     top = int(np.argmax(z))
     a, b = int(top - CLIMB_M - APPROACH_M), int(top + EXIT_M)
     past = slice(b + 1, b + 1 + ONWARD_M)
-    np.savez(CACHE / "onward.npz", e=e[past], n=n[past], z=z[past], w=w[past], raw=raw[past])
+    for name, more in (("onward", past), ("before", slice(a - BEFORE_M, a))):
+        np.savez(CACHE / f"{name}.npz", e=e[more], n=n[more], z=z[more], w=w[more], raw=raw[more])
     cut = slice(a, b + 1)
     e, n, z, structure, w = e[cut], n[cut], z[cut], structure[cut], w[cut]
     re_, rn_ = right_of(e, n)

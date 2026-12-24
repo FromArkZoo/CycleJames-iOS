@@ -273,7 +273,8 @@ Numbers are little-endian. "Deflated" is raw deflate (zlib's -15).
 - **`alps.cover`** `CJAV`, u32 version, then deflated, on the same grid: a plane of u8 for how readily snow lies (128 its
   edge, as in `alps.range`), and one for the share of the ground under trees.
 - **`alps.hairpins`** the numbered tornanti: `s`, `side` (1 to the right) and the height on the sign.
-- **`alps.onward`** the road past the end of the ride, a point a metre: drawn, never ridden, in no figure.
+- **`alps.onward`** the road past the end of the ride, a point a metre: drawn, never ridden, in no figure. **`alps.before`** the
+  same before its start, in the direction ridden; its length is a whole number of 16 m.
 
 Sun, cloud, snow on the ground, falling snow and how far one sees are all functions of altitude alone
 (`AlpsWeather`, whose numbers the shaders take over), so nothing of the weather is baked.

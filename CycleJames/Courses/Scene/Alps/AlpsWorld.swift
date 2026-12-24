@@ -266,7 +266,7 @@ final class AlpsStreamer: @unchecked Sendable {
         self.materials = materials; self.reach = reach
         root.name = "alps"
         houseTiles = houses.tiles
-        marks = stride(from: 0, to: road.count - 1, by: Self.stretchM).map { s in
+        marks = stride(from: road.first, to: road.count - 1, by: Self.stretchM).map { s in
             stride(from: s, through: min(s + Self.stretchM, road.count - 1), by: 16).map { let p = road.station(Float($0)).p; return SIMD2(p.x, p.z) }
         }
     }
@@ -313,7 +313,8 @@ final class AlpsStreamer: @unchecked Sendable {
         }
         // Roadside cells: every leg of the road that passes near, not only the one ridden.
         for (k, m) in marks.enumerated() where m.contains(where: { simd_distance($0, at) < 190 }) {
-            for s in stride(from: k * Self.stretchM, to: min((k + 1) * Self.stretchM, road.count - 1), by: Self.sideM) {
+            let from = road.first + k * Self.stretchM
+            for s in stride(from: from, to: min(from + Self.stretchM, road.count - 1), by: Self.sideM) {
                 let c = road.station(Float(s + Self.sideM / 2)).p, d = simd_distance(SIMD2(c.x, c.z), at)
                 if d < (reach.grass + 24) * slack { out[.roadside(s / Self.sideM)] = d }
                 if d < 110 * slack { out[.rocks(s / Self.sideM)] = d + 5 }
@@ -612,7 +613,7 @@ final class AlpsStreamer: @unchecked Sendable {
             n?.simdPosition = SIMD3(q.x0, built.base, q.z0)
             return n
         case .road(let k, let near):
-            let m = road.stretch(k * Self.stretchM, min((k + 1) * Self.stretchM, road.count - 1), step: near ? 1 : 4)
+            let from = road.first + k * Self.stretchM, m = road.stretch(from, min(from + Self.stretchM, road.count - 1), step: near ? 1 : 4)
             let n = AlpsNode()
             for (mesh, mat, stuff) in [(m.road, materials.road, AlpsMaterials.Stuff.road), (m.verge, materials.verge, .verge), (m.built, materials.built, .built)] {
                 if let c = mesh.node(mat, device: device, casts: .solid) { c.fader = materials.fader(stuff); n.addChildNode(c) }

@@ -16,15 +16,20 @@ final class AlpsRoad: @unchecked Sendable {
     let land: AlpsLand
     let photos: AlpsPhotos
     let sky: AlpsSkyView
-    /// Metres of road drawn: the ride's, then a little more down the far side.
-    let count: Int
+    /// The road drawn, in metres from the ride's start: a little of it before (`first`, 0 or less), and some more down the far side.
+    let first, count: Int
     /// Tiles with road the baked land doesn't make way for.
-    let onwardTiles: Set<AlpsTile>
+    let unriddenTiles: Set<AlpsTile>
     private let stations: [Station]
-    /// A station as `rim` needs it: where it is, which way is right, and how far from its middle the land begins on each side.
-    private struct Post { var x, z, rx, rz, left, right: Float; var k: Int32 }
+    /// A station as `rim` needs it: where it is, which way is right, how far from its middle the land begins on each side; and of the
+    /// stations behind and ahead, how much nearer it begins there (without end where the strips stop, at a bridge or for good) and
+    /// how sharply the road turns right on the way.
+    private struct Post { var x, z, rx, rz, left, right: Float; var k: Int32; var back, on: (left: Float, right: Float, turn: Float) }
     /// By 16 m squares of the map, every station within a square's reach.
     private let posts: [SIMD2<Int32>: [Post]]
+    /// The same for the bridges' stations, with how far under the deck the land has to stay there: hardly at the ends, where it
+    /// meets the road's own strips.
+    private let decks: [SIMD2<Int32>: [(k: Int, under: Float)]]
 
     static let stone = SIMD3<Float>(0.172, 0.167, 0.156)
     static let concrete = SIMD3<Float>(0.36, 0.35, 0.33)
@@ -34,11 +39,13 @@ final class AlpsRoad: @unchecked Sendable {
     init(bundle: CourseBundle, corridor: AlpsCorridor, land: AlpsLand, photos: AlpsPhotos, sky: AlpsSkyView) {
         route = bundle.route
         self.land = land; self.photos = photos; self.sky = sky
-        let r = bundle.course.route, more = bundle.course.alps?.onward
-        let ridden = min(r.east.count, corridor.count), n = ridden + (more?.east.count ?? 0)
-        let east = r.east.prefix(ridden) + (more?.east ?? []), north = r.north.prefix(ridden) + (more?.north ?? [])
-        let elev = r.elev.prefix(ridden) + (more?.elev ?? []), wide = r.widthM.prefix(ridden) + (more?.widthM ?? [])
-        count = n
+        let r = bundle.course.route, early = bundle.course.alps?.before, more = bundle.course.alps?.onward
+        let lead = early?.east.count ?? 0, ridden = min(r.east.count, corridor.count), n = lead + ridden + (more?.east.count ?? 0)
+        func joined(_ a: [Double]?, _ b: [Double], _ c: [Double]?) -> [Double] { (a ?? []) + b.prefix(ridden) + (c ?? []) }
+        let east = joined(early?.east, r.east, more?.east), north = joined(early?.north, r.north, more?.north)
+        let elev = joined(early?.elev, r.elev, more?.elev), wide = joined(early?.widthM, r.widthM, more?.widthM)
+        first = -lead
+        count = n - lead
         let stations = (0..<n).map { k in
             let a = max(k - 2, 0), b = min(k + 2, n - 1)
             let de = Float(east[b] - east[a]), dn = Float(north[b] - north[a]), dh = Float(elev[b] - elev[a])
@@ -47,8 +54,8 @@ final class AlpsRoad: @unchecked Sendable {
                            ahead: simd_normalize(SIMD3(de / l, dh / l, -dn / l)), half: Float(wide[k]) / 2)
         }
         self.stations = stations
-        // Beside the road past the ride's end: the land as it lies.
-        let sides = (ridden..<n).flatMap { k in
+        // Beside the road before and past the ride: the land as it lies.
+        func open(_ some: Range<Int>) -> [AlpsCorridor.Side] { some.flatMap { k in
             [Float(-1), 1].map { sg in
                 var e = AlpsCorridor.Side(verge: 2)
                 let c = stations[k], h = AlpsCorridor.shares.map { q in
@@ -58,56 +65,113 @@ final class AlpsRoad: @unchecked Sendable {
                 e.h = (h[0], h[1], h[2], h[3], h[4])
                 return e
             }
-        }
-        let corridor = sides.isEmpty ? corridor : corridor.adding(sides)
+        } }
+        let corridor = corridor.adding(before: open(0..<lead), onward: open((lead + ridden)..<n))
         self.corridor = corridor
         var tiles = Set<AlpsTile>()
-        for c in stations[ridden...] { for d in [Float(-14), 0, 14] { let p = c.p + c.right * d; tiles.insert(AlpsTile(x: p.x, z: p.z)) } }
-        onwardTiles = tiles
+        for c in stations[..<lead] + stations[(lead + ridden)...] { for d in [Float(-14), 0, 14] { let p = c.p + c.right * d; tiles.insert(AlpsTile(x: p.x, z: p.z)) } }
+        unriddenTiles = tiles
+        let lines = (0..<n).map { k in
+            func line(_ right: Bool) -> Float { stations[k].half + Self.line(Self.side(corridor, k - lead, right: right), inside: Self.inside(stations, k, right: right)) }
+            return corridor.structure[k] == 1 ? SIMD2<Float>.zero : SIMD2(line(false), line(true))
+        }
         var near: [SIMD2<Int32>: [Post]] = [:]
         for k in 0..<n where corridor.structure[k] != 1 {
             let c = stations[k]
-            func line(_ right: Bool) -> Float { c.half + Self.line(Self.side(corridor, k, right: right)) }
-            let post = Post(x: c.p.x, z: c.p.z, rx: c.right.x, rz: c.right.z, left: line(false), right: line(true), k: Int32(k))
-            let far = max(post.left, post.right) + 2, a = Self.cell(c.p.x - far, c.p.z - far), b = Self.cell(c.p.x + far, c.p.z + far)
+            func next(_ q: Int) -> (left: Float, right: Float, turn: Float) {
+                guard stations.indices.contains(q), corridor.structure[q] != 1 else { return (.infinity, .infinity, 0) }
+                let r = stations[q].right
+                return (lines[k].x - lines[q].x, lines[k].y - lines[q].y, (c.right.x * r.z - c.right.z * r.x) * Float(q - k))
+            }
+            let post = Post(x: c.p.x, z: c.p.z, rx: c.right.x, rz: c.right.z, left: lines[k].x, right: lines[k].y, k: Int32(k - lead), back: next(k - 1), on: next(k + 1))
+            let far = max(post.left, post.right) + 3, a = Self.cell(c.p.x - far, c.p.z - far), b = Self.cell(c.p.x + far, c.p.z + far)
             for i in a.x...b.x { for j in a.y...b.y { near[SIMD2(i, j), default: []].append(post) } }
         }
         posts = near
+        var over: [SIMD2<Int32>: [(k: Int, under: Float)]] = [:]
+        for k in 0..<n where corridor.structure[k] == 1 {
+            let c = stations[k], far = c.half + Self.deckReach, a = Self.cell(c.p.x - far, c.p.z - far), b = Self.cell(c.p.x + far, c.p.z + far)
+            let end = Float((1...3).first { q in [k - q, k + q].contains { !corridor.structure.indices.contains($0) || corridor.structure[$0] != 1 } } ?? 3)
+            for i in a.x...b.x { for j in a.y...b.y { over[SIMD2(i, j), default: []].append((k - lead, 0.08 + 0.56 * (end - 1))) } }
+        }
+        decks = over
     }
 
     private static func cell(_ x: Float, _ z: Float) -> SIMD2<Int32> { SIMD2(Int32((x / 16).rounded(.down)), Int32((z / 16).rounded(.down))) }
 
     /// Where the land takes over from the road's own strips: how far outside that line a point lies (inside it, negative) and
-    /// the strip's height there. Nil 2 m or more away from that line, and under bridges.
+    /// the strip's height there. Nil 3 m or more away from that line, and under bridges.
     func rim(_ x: Float, _ z: Float) -> (gap: Float, y: Float)? {
         guard let list = posts[Self.cell(x, z)] else { return nil }
-        var best = Float.greatestFiniteMagnitude, at = -1, onRight = false
+        var best = Float.greatestFiniteMagnitude, at: (k: Int, right: Bool, out: Float, along: Float, apart: Float)?
         list.withUnsafeBufferPointer { p in
             var q = 0
             while q < p.count {
-                let s = p[q], dx = x - s.x, dz = z - s.z, right = dx * s.rx + dz * s.rz > 0, line = right ? s.right : s.left
+                let s = p[q], dx = x - s.x, dz = z - s.z, side = dx * s.rx + dz * s.rz, right = side > 0, line = right ? s.right : s.left
                 let d2 = dx * dx + dz * dz, most = best + line
                 q += 1
-                if at >= 0, most <= 0 || d2 >= most * most { continue }
-                // Not past the road's own ends.
-                if s.k == 0 ? dx * s.rz - dz * s.rx < 0 : Int(s.k) == count - 1 && dx * s.rz - dz * s.rx > 0 { continue }
-                best = d2.squareRoot() - line; at = Int(s.k); onRight = right
+                if at != nil, most <= 0 || d2 >= most * most { continue }
+                // Each station answers for its own slice of the strip only, half-way to the next (more on the outside of a bend, less
+                // on its inside and where the strip gets narrower): the land takes over at once where the strips end, however wide they are there.
+                // (It even runs in a little under their ends.)
+                let along = dx * s.rz - dz * s.rx, out = abs(side)
+                func slice(_ next: (left: Float, right: Float, turn: Float)) -> Float {
+                    let less = right ? next.right : next.left, wide = out * (right ? -next.turn : next.turn)
+                    let w = max(0.55 + (wide > 0 ? 0.6 : 0.5) * wide, 0.05)
+                    return less > 0 ? min(w, max(line + 0.2 - out, 0) / less - 0.2) : w
+                }
+                let gap = max(d2.squareRoot() - line, along - slice(s.on), -along - slice(s.back))
+                if gap >= best { continue }
+                // (On the outside of a bend the rows fan out: so far apart are they here.)
+                let turn = along > 0 ? s.on.turn : s.back.turn
+                best = gap; at = (Int(s.k), right, out, along, max(1 + out * (right ? -turn : turn), 0.3))
             }
         }
-        guard at >= 0 else { return nil }
-        return (best, height(at, right: onRight, Self.line(side(at, right: onRight))) - 0.03)
+        guard let at else { return nil }
+        func top(_ k: Int) -> Float {
+            let e = side(k, right: at.right)
+            return height(k, right: at.right, min(max(at.out - stations[k - first].half, 0), Self.line(e, inside: Self.inside(stations, k - first, right: at.right))))
+        }
+        // As the strip itself runs, from one station to the next.
+        let y = top(at.k), on = at.k + (at.along > 0 ? 1 : -1)
+        guard on >= first, on < count, corridor.structure(on) != 1 else { return (best, y - 0.03) }
+        return (best, y + (top(on) - y) * min(abs(at.along) / at.apart, 1) - 0.03)
     }
 
-    /// How far out that line runs: just inside the verge's edge, but never in front of a wall.
-    private static func line(_ e: AlpsCorridor.Side) -> Float {
-        max(e.verge - 0.25, e.bank > 0.4 ? 0.95 : e.foot < -0.3 ? 0.7 : 0.1)
+    /// How high the land may stand where a bridge runs over it, and in a slope up from there to `deckReach` beside it; nil elsewhere.
+    func underBridge(_ x: Float, _ z: Float) -> Float? {
+        guard let list = decks[Self.cell(x, z)] else { return nil }
+        var least: Float?
+        for (k, under) in list {
+            let c = stations[k - first], dx = x - c.p.x, dz = z - c.p.z, side = abs(dx * c.right.x + dz * c.right.z), d = side - c.half
+            let flat = max(simd_length(SIMD2(c.ahead.x, c.ahead.z)), 0.1), along = (dx * c.ahead.x + dz * c.ahead.z) / flat
+            // (Within its own metre of the bridge only, and as far before it as the land runs in under the road's end.)
+            guard d < Self.deckReach, abs(along) < 1.3 else { continue }
+            // The deck climbs with the road, and falls to its sides.
+            let top = c.p.y + along * c.ahead.y / flat - 0.012 * min(side, c.half)
+            least = min(least ?? .greatestFiniteMagnitude, top - under + max(d - 0.7, 0) * 1.5)
+        }
+        return least
+    }
+    private static let deckReach: Float = 6
+
+    /// How far out that line runs: just inside the verge's edge, or the middle of a tight bend, but never in front of a wall.
+    private static func line(_ e: AlpsCorridor.Side, inside: Float) -> Float {
+        min(max(e.verge - 0.25, e.bank > 0.4 ? 0.95 : e.foot < -0.3 ? 0.7 : 0.1), max(inside - 0.25, 0.4))
+    }
+
+    /// How far out the strip can run on the inside of a bend: no further than its centre, where the strips of all its rows meet.
+    private static func inside(_ stations: [Station], _ k: Int, right: Bool) -> Float {
+        let a = stations[max(k - 4, 0)].ahead, b = stations[min(k + 4, stations.count - 1)].ahead
+        let turn = (a.x * b.z - a.z * b.x) / 8 * (right ? 1 : -1)
+        return turn > 0.02 ? max(1 / turn - stations[k].half - 0.1, 0.7) : .greatestFiniteMagnitude
     }
 
     /// The strip's height `d` out from the carriageway, as `verge` draws it between its columns.
     private func height(_ k: Int, right: Bool, _ d: Float) -> Float {
-        let e = side(k, right: right), c = stations[k]
+        let e = side(k, right: right), c = stations[k - first]
         func y(_ d: Float) -> Float {
-            let sn = d >= e.verge - 0.01 || corridor.structure[k] == 2 ? 0 : Self.banked(c.p.y, Float(k), d, walled: e.edge != .none)
+            let sn = d >= e.verge - 0.01 || corridor.structure(k) == 2 ? 0 : Self.banked(c.p.y, Float(k), d, walled: e.edge != .none)
             return Self.ground(e, d) + sn
         }
         var h = y(d)
@@ -120,18 +184,18 @@ final class AlpsRoad: @unchecked Sendable {
     }
 
     func station(_ s: Float) -> Station {
-        let x = min(max(s, 0), Float(count) - 1.001), k = Int(x), t = x - Float(k)
+        let x = min(max(s, Float(first)), Float(count) - 1.001) - Float(first), k = Int(x), t = x - Float(k)
         let a = stations[k], b = stations[k + 1]
         return Station(p: a.p + (b.p - a.p) * t, right: simd_normalize(a.right + (b.right - a.right) * t),
                        ahead: simd_normalize(a.ahead + (b.ahead - a.ahead) * t), half: a.half + (b.half - a.half) * t)
     }
 
-    /// A side's description where the baked one needs help: bridges and galleries.
-    func side(_ k: Int, right: Bool) -> AlpsCorridor.Side { Self.side(corridor, min(max(k, 0), count - 1), right: right) }
+    /// A side's description where the baked one needs help: bridges, galleries and between two legs of the road.
+    func side(_ k: Int, right: Bool) -> AlpsCorridor.Side { Self.side(corridor, min(max(k, first), count - 1), right: right) }
 
     private static func side(_ corridor: AlpsCorridor, _ q: Int, right: Bool) -> AlpsCorridor.Side {
         var d = corridor.side(q, right: right)
-        switch corridor.structure[q] {
+        switch corridor.structure(q) {
         case 1:
             d.verge = 0.6; d.edge = .wall; d.bank = 0; d.foot = 0; d.h = (-0.05, -0.05, -0.05, -0.05, -0.05)
         case 2:
@@ -139,6 +203,10 @@ final class AlpsRoad: @unchecked Sendable {
             d.edge = .none; d.foot = 0
             if d.h.4 > other.h.4 { d.bank = 5.3 }
         default: break
+        }
+        // Close beside another leg of the road: the ground reaches in behind the wall all the same, just under that leg.
+        if d.verge < 1.15, corridor.structure(q) != 1, d.bank > 0.4 || d.foot < -0.3 {
+            d.verge = 1.15; d.h.3 = d.h.4 - 0.06; d.h.4 = d.h.3
         }
         return d
     }
@@ -208,15 +276,16 @@ final class AlpsRoad: @unchecked Sendable {
     /// The road from `s0` to `s1`: whole at `step` 1, plainer for the distance at 4.
     func stretch(_ s0: Int, _ s1: Int, step: Int) -> Meshes {
         var m = Meshes()
-        let from = max(s0, 0), to = min(s1, count - 1)
+        let from = max(s0, first), to = min(s1, count - 1)
         guard to > from else { return m }
-        m.origin = stations[(from + to) / 2].p
+        m.origin = stations[(from + to) / 2 - first].p
         let near = step == 1
         var rows: [Int] = Array(stride(from: from, to: to, by: step)); rows.append(to)
         m.road.reserve(rows.count * 9, rows.count * 16)
         m.verge.reserve(rows.count * 24, rows.count * 44)
         // The carriageway.
         AlpsTarmac.mesh(rows.map(tarmac), near: near, origin: m.origin, into: &m.road)
+        Self.lip(&m.road, (near ? AlpsTarmac.across : AlpsTarmac.plain).count, onward(to, near), right: true)
         for right in [false, true] { verge(&m, rows, right: right, near: near) }
         for right in [false, true] { edge(&m, from, to, right: right, near: near) }
         gallery(&m, from, to)
@@ -225,14 +294,27 @@ final class AlpsRoad: @unchecked Sendable {
 
     /// The carriageway at `k`, as its surface needs to know it.
     private func tarmac(_ k: Int) -> AlpsTarmac.Row {
-        let c = stations[k], a = stations[max(k - 2, 0)].ahead, b = stations[min(k + 2, stations.count - 1)].ahead
+        let c = stations[k - first], a = stations[max(k - 2 - first, 0)].ahead, b = stations[min(k + 2 - first, stations.count - 1)].ahead
         /// The walls that hold the bank up, the parapets, and the banks of snow before them.
         func high(_ right: Bool) -> Float {
             let e = side(k, right: right)
             return max(Self.head(e), e.edge == .wall ? 0.9 : e.edge == .merlon ? 0.4 : 0, AlpsWeather.bankDepth(c.p.y) * 0.5)
         }
         return AlpsTarmac.Row(p: c.p, right: c.right, ahead: c.ahead, half: c.half, s: k, bend: (a.x * b.z - a.z * b.x) / 4,
-                              open: corridor.structure[k] == 2 ? 0.45 : 1, walls: SIMD2(high(false), high(true)))
+                              open: corridor.structure(k) == 2 ? 0.45 : 1, walls: SIMD2(high(false), high(true)))
+    }
+
+    /// From a stretch's last row to its lip's: on under the next stretch, which may be the lower one of the two.
+    private func onward(_ k: Int, _ near: Bool) -> SIMD3<Float> { stations[k - first].ahead * 0.5 - SIMD3(0, near ? 0.03 : 0.2, 0) }
+
+    /// Runs a stretch on a little from the last `n` points put, its last row. Two stretches are two meshes, and here and there a
+    /// point of the picture falls between them: it was the sky's, a line of sparks across the tarmac.
+    private static func lip(_ m: inout AlpsMesh, _ n: Int, _ by: SIMD3<Float>, right: Bool) {
+        let row = UInt32(m.count - n), on = UInt32(m.count)
+        for k in 0..<UInt32(n) { m.again(row + k, by: by) }
+        for a in 0..<UInt32(n - 1) {
+            if right { m.quad(row + a, row + a + 1, on + a + 1, on + a) } else { m.quad(row + a, on + a, on + a + 1, row + a + 1) }
+        }
     }
 
     private func verge(_ m: inout Meshes, _ rows: [Int], right: Bool, near: Bool) {
@@ -242,19 +324,16 @@ final class AlpsRoad: @unchecked Sendable {
         let all = [rows[0] - step] + rows + [rows[rows.count - 1] + step]
         let cols = Self.outs.count + Self.shares.count
         var pos = [SIMD3<Float>](), snow = [Float]()
-        let walls = all.map { side(min(max($0, 0), count - 1), right: right).bank > 0.4 }
+        let walls = all.map { side($0, right: right).bank > 0.4 }
         pos.reserveCapacity(all.count * cols); snow.reserveCapacity(all.count * cols)
         for k in all {
-            let q = min(max(k, 0), count - 1), c = stations[q], e = side(q, right: right)
+            let q = min(max(k, first), count - 1), c = stations[q - first], e = side(q, right: right)
             let walled = e.edge != .none
-            // On the inside of a bend no further than its centre: there the strips of all its rows meet, at one height.
-            let a0 = stations[max(q - 4, 0)].ahead, a1 = stations[min(q + 4, count - 1)].ahead
-            let turn = (a0.x * a1.z - a0.z * a1.x) / 8 * sg
-            let far = turn > 0.02 ? max(1 / turn - c.half - 0.1, 0.7) : .greatestFiniteMagnitude
+            let far = Self.inside(stations, q - first, right: right)
             for d0 in offsets(e.verge) {
                 let d = min(d0, far)
                 let y = Self.ground(e, d)
-                let sn = Self.banked(c.p.y, Float(q), d, walled: walled) * (corridor.structure[q] == 2 ? 0 : 1) * (d >= e.verge - 0.01 ? 0 : 1)
+                let sn = Self.banked(c.p.y, Float(q), d, walled: walled) * (corridor.structure(q) == 2 ? 0 : 1) * (d >= e.verge - 0.01 ? 0 : 1)
                 var p = c.p + c.right * (sg * (c.half + d)) + SIMD3(0, y - 0.012 * c.half + sn, 0)
                 if k != q { p -= c.ahead * Float(q - k) }
                 if !near { p.y += 0.1 }
@@ -280,11 +359,21 @@ final class AlpsRoad: @unchecked Sendable {
                 m.verge.put(p - m.origin, n, SIMD2(sky.at(p.x, p.z), sky.snow(p.x, p.z)), SIMD2(col.x, col.y), SIMD2(col.z, snow[k]))
             }
         }
+        func join(_ a: UInt32, _ a1: UInt32, _ b: UInt32, _ b1: UInt32) { if right { m.verge.quad(a, a1, b1, b) } else { m.verge.quad(a, b, b1, a1) } }
         for r in 0..<(rows.count - 1) {
             for c in 0..<(cols - 1) {
                 let a = base + UInt32(r * cols + c), b = a + UInt32(cols)
-                if right { m.verge.quad(a, a + 1, b + 1, b) } else { m.verge.quad(a, b, b + 1, a + 1) }
+                join(a, a + 1, b, b + 1)
             }
+        }
+        Self.lip(&m.verge, cols, onward(rows[rows.count - 1], near), right: right)
+        // Its outer edge hangs down like the land's own (`AlpsGround.stitch`): on the slope between two legs of the road their strips
+        // meet with little or no land between, and seldom at quite one height.
+        let foot = UInt32(m.verge.count)
+        for (r, k) in rows.enumerated() { m.verge.again(base + UInt32((r + 1) * cols - 1), by: stations[k - first].right * (sg * 0.25) - SIMD3(0, 2.5, 0)) }
+        for r in 0..<UInt32(rows.count - 1) {
+            let a = base + (r + 1) * UInt32(cols) - 1
+            join(a, foot + r, a + UInt32(cols), foot + r + 1)
         }
     }
 
@@ -317,7 +406,7 @@ final class AlpsRoad: @unchecked Sendable {
                 let a = at(s, 0.64, 0.02), b = at(t, 0.64, 0.02), c = at(t, 0.64 - y1 * 0.06, min(y1, -0.3) - 2.5), d = at(s, 0.64 - y0 * 0.06, min(y0, -0.3) - 2.5)
                 m.built.face([d, c, b, a], from: at((s + t) / 2, 0, -2), .stone, Self.stone, uv0: SIMD2(s, 0))
             }
-            if e.bank > 0.4, corridor.structure[k] != 2 {
+            if e.bank > 0.4, corridor.structure(k) != 2 {
                 let y0 = max(Self.head(side(Int(s), right: right)), 0.4), y1 = max(Self.head(side(Int(t), right: right)), 0.4)
                 // It stands in front of the ground's own step (0.62-0.66 m out), leaning on it.
                 let a = at(s, 0.46, -0.15), b = at(t, 0.46, -0.15), c = at(t, 0.46 + y1 * 0.035, y1 + 0.06), d = at(s, 0.46 + y0 * 0.035, y0 + 0.06)
@@ -327,7 +416,7 @@ final class AlpsRoad: @unchecked Sendable {
             }
             switch e.edge {
             case .wall:
-                let bridge = corridor.structure[k] == 1
+                let bridge = corridor.structure(k) == 1
                 run(s, t, 0.18, 0.55, bridge ? -1.1 : -0.3, bridge ? 0.95 : 0.72, .stone, Self.stone * 1.12, ends: false)
             case .merlon:
                 run(s, t, 0.17, 0.62, -0.35, 0.20, .stone, Self.stone, ends: false)
@@ -363,7 +452,7 @@ final class AlpsRoad: @unchecked Sendable {
         p = (Float(from) / 24).rounded(.up) * 24
         while p < Float(to) {
             let c = station(p)
-            if c.p.y > 1980, corridor.structure[Int(p)] == 0 {
+            if c.p.y > 1980, corridor.structure(Int(p)) == 0 {
                 let e = side(Int(p), right: right), d: Float = e.bank > 0 ? 0.30 : 0.80
                 let y = max(Self.ground(e, d), -0.4) - 0.3
                 for q in 0..<5 {
@@ -381,7 +470,7 @@ final class AlpsRoad: @unchecked Sendable {
         var k = from
         while k < to {
             defer { k += 2 }
-            guard corridor.structure[k] == 2 else { continue }
+            guard corridor.structure(k) == 2 else { continue }
             let a = station(Float(k)), b = station(Float(min(k + 2, count - 1)))
             let y0: Float = 4.7, y1: Float = 5.5
             let p = [a.p - a.right * (a.half + 1.2), a.p + a.right * (a.half + 1.2), b.p + b.right * (b.half + 1.2), b.p - b.right * (b.half + 1.2)].map { $0 - o }
@@ -403,8 +492,8 @@ final class AlpsRoad: @unchecked Sendable {
                 }
             }
             // The ends of the slab.
-            if k == 0 || corridor.structure[max(k - 2, 0)] != 2 { m.built.face([p[0] + l, p[1] + l, p[1] + h, p[0] + h], from: inside, .concrete, c) }
-            if corridor.structure[min(k + 2, count - 1)] != 2 { m.built.face([p[2] + l, p[3] + l, p[3] + h, p[2] + h], from: inside, .concrete, c) }
+            if k == first || corridor.structure(k - 2) != 2 { m.built.face([p[0] + l, p[1] + l, p[1] + h, p[0] + h], from: inside, .concrete, c) }
+            if corridor.structure(k + 2) != 2 { m.built.face([p[2] + l, p[3] + l, p[3] + h, p[2] + h], from: inside, .concrete, c) }
         }
     }
 }

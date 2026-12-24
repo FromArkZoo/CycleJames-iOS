@@ -196,9 +196,19 @@ def step_wide(log):
 
 # ------------------------------------------------------------------ course.json
 
-def onward():
-    """The road past the end of the ride, a point a metre: drawn, never ridden (`stelvio_route.solve` leaves it in the cache)."""
-    o = np.load(B.CACHE / "onward.npz")
+def unridden(name):
+    """The road past the end of the ride (`onward`) or before its start (`before`), a point a metre: drawn, never ridden
+    (`stelvio_route.solve` leaves it in the cache)."""
+    o = dict(np.load(B.CACHE / f"{name}.npz"))
+    # Between houses no wider than they leave it: the ridden road was measured clear of them, this was not.
+    for ring, _, _ in footprints():
+        if np.hypot(*(ring.mean(0) - (o["e"].mean(), o["n"].mean()))) > 400:
+            continue
+        a, b = ring, np.roll(ring, -1, 0)
+        d = np.stack([o["e"], o["n"]], 1)[:, None] - a
+        t = np.clip((d * (b - a)).sum(2) / np.maximum(((b - a) ** 2).sum(1), 1e-9), 0, 1)
+        gap = np.hypot(*np.moveaxis(d - (b - a) * t[..., None], 2, 0)).min(1)
+        o["w"] = np.minimum(o["w"], np.maximum(2 * gap - 1.2, 4.5))
     return dict(east=[round(float(v) - B.ORIGIN[0], 2) for v in o["e"]], north=[round(float(v) - B.ORIGIN[1], 2) for v in o["n"]],
                 elev=[round(float(v), 2) for v in o["z"]], widthM=[round(float(v), 1) for v in o["w"]])
 
@@ -229,7 +239,7 @@ def step_course(log):
                 range=dict(file="range.bin", look="range_look.tex", lie="range_lie.tex", light="range_light.tex"),
                 hairpins=[dict(number=int(num), s=float(s), side=1 if sg > 0 else -1, elevM=round(float(z[int(s)]), 1))
                           for num, s, sg in r.hairpins])
-    alps["onward"] = onward()
+    alps["before"], alps["onward"] = unridden("before"), unridden("onward")
     course = dict(
         schemaVersion=1, id="stelvio", name="Passo dello Stelvio", region="Prato allo Stelvio, South Tyrol",
         origin=dict(crs="EPSG:25832", projected=[float(v) for v in ORIGIN], wgs84=[round(lat, 7), round(lon, 7)]),

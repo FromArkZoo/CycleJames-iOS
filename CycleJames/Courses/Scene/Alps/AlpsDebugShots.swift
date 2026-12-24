@@ -14,6 +14,10 @@ import UIKit
 ///     -alpsWalkBack 600                metres ridden before the first picture
 ///     -alpsFilm 700,0.1385             upright pictures from the moving camera, one a frame: a ride at 30 km/h, 60 a second
 ///     -alpsTurn 12,3                   the same with the rider standing still and looking round, frames and degrees apart
+///     -alpsHoles 0,24750,40            instead of the list: rides from there to there and looks all round every so many metres, with
+///                                      the sky below the horizon in pink. Whatever pink is seen is a hole in the ground: it prints
+///                                      where, and keeps the picture. It rides as fast as a train and waits for what comes late;
+///                                      with a fourth number, metres a frame, it rides at that pace and doesn't wait.
 enum AlpsDebugShots {
     private static func value(_ flag: String) -> String? {
         let args = ProcessInfo.processInfo.arguments
@@ -44,6 +48,54 @@ enum AlpsDebugShots {
             try? img.jpegData(compressionQuality: 0.92)?.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".jpg"))
         }
         let up = SIMD3<Float>(0, 1, 0)
+        if let p = value("-alpsHoles")?.split(separator: ",").compactMap({ Float($0) }), p.count >= 3 {
+            renderer.technique = nil
+            // (In the storm the far side of a valley is left out on purpose, and the haze has its colour: there only what lies lower counts.)
+            scene.rootNode.enumerateHierarchy { node, _ in
+                for m in node.geometry?.materials ?? [] where m.shaderModifiers?[.fragment] == AlpsShaders.skyFragment {
+                    m.shaderModifiers?[.fragment] = AlpsShaders.skyFragment + "\nif (d.y < mix(-0.03, -0.3, alS(0.1, 0.4, storm))) { _output.color = float4(8.0, 0.0, 8.0, 1.0); }\n"
+                }
+            }
+            let small = CGSize(width: 480, height: 220)
+            /// How many points in ten thousand are pink.
+            func pink() -> Float {
+                guard let img = renderer.snapshot(atTime: t, with: small, antialiasingMode: .none).cgImage else { return -1 }
+                let w = img.width, h = img.height
+                var px = [UInt8](repeating: 0, count: w * h * 4)
+                let c = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                c?.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+                let n = (0..<(w * h)).count { px[$0 * 4] > 170 && px[$0 * 4 + 2] > 170 && px[$0 * 4 + 1] < 110 }
+                return Float(n) * 10_000 / Float(w * h)
+            }
+            var s = p[0], looks = 0, found = 0, seen = 0, late = 0
+            camera.fieldOfView = 75
+            frame(road.station(s).p + up * 2.2, road.station(s).ahead, t)
+            while s <= p[1] {
+                let c = road.station(s), ahead = simd_normalize(SIMD3(c.ahead.x, 0, c.ahead.z))
+                for (h, pitch) in [(Float(2.2), Float(-24)), (7, -34)] {
+                    for yaw in stride(from: Float(0), to: 360, by: 90) {
+                        eye.simdPosition = c.p + up * h
+                        eye.simdLook(at: eye.simdPosition + simd_quatf(angle: -yaw * .pi / 180, axis: up).act(ahead) * 20 + up * (20 * tanf(pitch * .pi / 180)), up: up, localFront: SIMD3(0, 0, -1))
+                        var n = pink()
+                        looks += 1
+                        // (This rides far faster than anyone: what is only late in coming is no hole.)
+                        var waits = 0
+                        while n > 0.3, waits < 20, p.count == 3 { for _ in 0..<25 { frame(c.p + up * 2.2, ahead, t); usleep(12_000) }; n = pink(); waits += 1 }
+                        if waits > 0, n <= 0.3 { late += 1 }
+                        if n >= 0 { seen += 1 }
+                        guard n > 0.3 else { continue }
+                        found += 1
+                        print(String(format: "hole %d y%d h%.0f %.1f", Int(s), Int(yaw), h, n))
+                        if found < 60 { save(String(format: "hole_%05d_y%d_h%.0f", Int(s), Int(yaw), h)) }
+                    }
+                }
+                let steps = p.count > 3 ? max(Int(p[2] / p[3]), 1) : 24
+                for i in 1...steps { frame(road.station(s + p[2] * Float(i) / Float(steps)).p + up * 2.2, ahead, t); usleep(14_000) }
+                s += p[2]
+            }
+            print("alps holes: \(found) in \(looks) looks, \(late) more only late, \(looks - seen) without a picture\nalps shots done")
+            return
+        }
         for item in (value("-alpsShotList") ?? "6500").split(separator: ",") {
             let bits = item.split(separator: ":"), s = Float(bits[0]) ?? 0, view = bits.count > 1 ? String(bits[1]) : "chase"
             func place(_ s: Float) -> (eye: SIMD3<Float>, target: SIMD3<Float>) {

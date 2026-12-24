@@ -21,7 +21,7 @@ struct AlpsFile: Codable, Sendable {
         let elevM: Double
     }
 
-    /// The road past the end of the ride, a point a metre: drawn, never ridden.
+    /// The road past the end of the ride, or before its start, a point a metre, the way it is ridden: drawn, never ridden.
     struct Onward: Codable, Sendable { let east, north, elev, widthM: [Double] }
 
     /// The mountains as the road sees them (`AlpsRange`): their mesh, and pictures of their colour and snow, of the way they
@@ -34,7 +34,7 @@ struct AlpsFile: Codable, Sendable {
     let photoFar: Photo
     let range: Range
     let hairpins: [Hairpin]
-    var onward: Onward? = nil
+    var before: Onward? = nil, onward: Onward? = nil
 }
 
 /// A 320 m terrain tile, counted from the course's origin: `i` east, `j` north (its south edge).
@@ -95,20 +95,24 @@ struct AlpsCorridor: Sendable {
     }
 
     static let shares: [Float] = [0.15, 0.35, 0.6, 0.8, 1]
-    let count: Int
-    /// 0 ground, 1 bridge, 2 gallery or tunnel.
+    /// Metres from the ride's start: the first, 0 or less, and the one after the last.
+    let first, count: Int
+    /// 0 ground, 1 bridge, 2 gallery or tunnel, from `first` on.
     let structure: [UInt8]
     private let sides: [Side]
 
-    /// With more road at its end, open ground on both sides: left and right of each metre.
-    func adding(_ more: [Side]) -> AlpsCorridor {
-        AlpsCorridor(count: count + more.count / 2, structure: structure + [UInt8](repeating: 0, count: more.count / 2), sides: sides + more)
+    /// With more road before its start and past its end, open ground on both sides: left and right of each metre.
+    func adding(before: [Side], onward: [Side]) -> AlpsCorridor {
+        func open(_ more: [Side]) -> [UInt8] { [UInt8](repeating: 0, count: more.count / 2) }
+        return AlpsCorridor(first: first - before.count / 2, count: count + onward.count / 2, structure: open(before) + structure + open(onward), sides: before + sides + onward)
     }
 
-    private init(count: Int, structure: [UInt8], sides: [Side]) { self.count = count; self.structure = structure; self.sides = sides }
+    private init(first: Int, count: Int, structure: [UInt8], sides: [Side]) { self.first = first; self.count = count; self.structure = structure; self.sides = sides }
+
+    func structure(_ k: Int) -> UInt8 { structure[min(max(k, first), count - 1) - first] }
 
     /// `right`: the side to the right of someone riding up.
-    func side(_ k: Int, right: Bool) -> Side { sides[2 * min(max(k, 0), count - 1) + (right ? 1 : 0)] }
+    func side(_ k: Int, right: Bool) -> Side { sides[2 * (min(max(k, first), count - 1) - first) + (right ? 1 : 0)] }
 
     init(url: URL) throws {
         var r = try AlpsReader(url, magic: "CJAC")
@@ -117,6 +121,7 @@ struct AlpsCorridor: Sendable {
         guard raw.count > 12 else { throw CourseDataError.badRaster("corridor.bin") }
         let n = Int(raw.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 8, as: UInt32.self) })
         guard raw.count == 12 + n + n * 32 else { throw CourseDataError.badRaster("corridor.bin") }
+        first = 0
         count = n
         structure = Array(raw[12..<(12 + n)])
         var out = [Side](repeating: Side(), count: 2 * n)

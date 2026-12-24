@@ -220,13 +220,17 @@ final class AlpsTests: XCTestCase {
         let photos = try XCTUnwrap(AlpsPhotos(dir: w.dir.appendingPathComponent(w.alps.photoDir), gutter: w.alps.photoGutterPx))
         let sky = try AlpsSkyView(url: w.dir.appendingPathComponent(w.alps.sky), header: w.bundle.course.terrain.near)
         let road = AlpsRoad(bundle: w.bundle, corridor: try AlpsCorridor(url: w.dir.appendingPathComponent(w.alps.corridor)), land: w.land, photos: photos, sky: sky)
-        for s in stride(from: 0, to: road.count - 1, by: 1024) {
+        for s in [road.first] + stride(from: 0, to: road.count - 1, by: 1024) {
             for step in [1, 4] {
                 let m = road.stretch(s, min(s + 256, road.count - 1), step: step)
                 for (name, mesh) in [("road", m.road), ("verge", m.verge), ("built", m.built)] {
                     XCTAssertTrue(mesh.v.allSatisfy(\.isFinite), "\(name) at \(s)")
                     XCTAssertTrue(mesh.i.allSatisfy { Int($0) < mesh.count }, "\(name) at \(s)")
                 }
+                // It runs on a little under the next: between two meshes that only met, points of sky came through.
+                let end = road.station(Float(min(s + 256, road.count - 1)))
+                let past = stride(from: 0, to: m.road.v.count, by: m.road.stride).map { simd_dot(SIMD3(m.road.v[$0], m.road.v[$0 + 1], m.road.v[$0 + 2]) + m.origin - end.p, end.ahead) }.max()
+                XCTAssertGreaterThan(try XCTUnwrap(past), 0.3, "at \(s)")
                 // What the tarmac's pictures run by goes on from one mesh to the next: whole rounds less than the way along the ride,
                 // and few enough of them that a millimetre still counts.
                 for q in stride(from: 0, to: m.road.count, by: 11) {
@@ -300,6 +304,115 @@ final class AlpsTests: XCTestCase {
             XCTAssertLessThan(step, 0.25, "metres between the land and the verge near \(s)")
         }
         XCTAssertGreaterThan(joined, 300)
+    }
+
+    /// No sky shows through the ground, or where the ground meets the road: the land has no seams there, wherever it stops the
+    /// road's own strips lie over its edge, and it stays under the bridges. (The Stelvio's start showed blue behind the rider.)
+    func test_groundHasNoHoles() throws {
+        let w = try world()
+        let photos = try XCTUnwrap(AlpsPhotos(dir: w.dir.appendingPathComponent(w.alps.photoDir), gutter: w.alps.photoGutterPx))
+        let sky = try AlpsSkyView(url: w.dir.appendingPathComponent(w.alps.sky), header: w.bundle.course.terrain.near)
+        let road = AlpsRoad(bundle: w.bundle, corridor: try AlpsCorridor(url: w.dir.appendingPathComponent(w.alps.corridor)), land: w.land, photos: photos, sky: sky)
+        let ground = try AlpsGround(bundle: w.bundle, land: w.land, sky: sky, road: road)
+        XCTAssertLessThan(road.first, -50, "metres of road before the start")
+        var at = [road.first + 1, 3_480, 3_840, 12_290, 13_460, 18_840, 20_600, 21_440, 23_420, w.bundle.course.route.east.count, road.count - 2]
+        at += (1..<road.count - 1).filter { road.corridor.structure($0) == 1 && road.corridor.structure($0 - 1) != 1 }
+        let places = Set(at.map { AlpsTile(x: road.station(Float($0)).p.x, z: road.station(Float($0)).p.z) })
+        struct Cell: Hashable { var x, z: Int32 }
+        func cell(_ x: Float, _ z: Float) -> Cell { Cell(x: Int32((x / 2).rounded(.down)), z: Int32((z / 2).rounded(.down))) }
+        for t in places {
+            let near = (road.first..<road.count).filter { let p = road.station(Float($0)).p; return t.distance(p.x, p.z) < 20 }
+            // The strips over this tile, by where they lie, and the tarmac alone.
+            typealias Strips = [Cell: [(SIMD3<Float>, SIMD3<Float>, SIMD3<Float>)]]
+            var strips: Strips = [:], tarmac: Strips = [:]
+            var k = 0
+            while k < near.count {
+                var e = k
+                while e + 1 < near.count, near[e + 1] == near[e] + 1, e - k < 128 { e += 1 }
+                let m = road.stretch(near[k], near[e], step: 1)
+                for (mesh, paved) in [(m.road, true), (m.verge, false)] {
+                    func p(_ i: Int) -> SIMD3<Float> { let o = Int(mesh.i[i]) * mesh.stride; return SIMD3(mesh.v[o], mesh.v[o + 1], mesh.v[o + 2]) + m.origin }
+                    for q in stride(from: 0, to: mesh.i.count, by: 3) {
+                        let a = p(q), b = p(q + 1), c = p(q + 2), lo = cell(min(a.x, b.x, c.x), min(a.z, b.z, c.z)), hi = cell(max(a.x, b.x, c.x), max(a.z, b.z, c.z))
+                        for x in lo.x...hi.x { for z in lo.z...hi.z { strips[Cell(x: x, z: z), default: []].append((a, b, c)); if paved { tarmac[Cell(x: x, z: z), default: []].append((a, b, c)) } } }
+                    }
+                }
+                k = e == k ? e + 1 : e
+            }
+            /// How high the strips lie at a place, the highest of them; within a hand's breadth beside them too.
+            func strip(_ x: Float, _ z: Float, of some: Strips? = nil) -> Float? {
+                var top: Float?
+                for (a, b, c) in (some ?? strips)[cell(x, z)] ?? [] {
+                    let d = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z)
+                    guard abs(d) > 1e-6 else { continue }
+                    let u = ((x - a.x) * (c.z - a.z) - (c.x - a.x) * (z - a.z)) / d, v = ((b.x - a.x) * (z - a.z) - (x - a.x) * (b.z - a.z)) / d
+                    if u >= -0.02, v >= -0.02, u + v <= 1.02 { top = max(top ?? -.greatestFiniteMagnitude, a.y + (b.y - a.y) * u + (c.y - a.y) * v) }
+                }
+                return top
+            }
+            let (m, base) = ground.mesh(.init(level: 0, i: t.i, j: t.j), skip: 1)
+            func v(_ i: UInt32) -> SIMD3<Float> { let o = Int(i) * m.stride; return SIMD3(m.v[o] + t.x0, m.v[o + 1] + base, m.v[o + 2] + t.z0) }
+            // Every edge of the land's triangles by the road.
+            var edges: [(a: SIMD3<Float>, b: SIMD3<Float>, face: Int)] = [], by: [Cell: [Int]] = [:]
+            for q in stride(from: 0, to: m.i.count, by: 3) {
+                for e in 0..<3 {
+                    let a = v(m.i[q + e]), b = v(m.i[q + (e + 1) % 3])
+                    guard road.rim(a.x, a.z) != nil || road.rim(b.x, b.z) != nil else { continue }
+                    let lo = cell(min(a.x, b.x) - 0.1, min(a.z, b.z) - 0.1), hi = cell(max(a.x, b.x) + 0.1, max(a.z, b.z) + 0.1)
+                    for x in lo.x...hi.x { for z in lo.z...hi.z { by[Cell(x: x, z: z), default: []].append(edges.count) } }
+                    edges.append((a, b, q))
+                }
+            }
+            // (In the middle of two hairpins there are shorter ones, which nobody on the road can see.)
+            var open = 0, holes: [String] = []
+            for e in edges {
+                let c = (e.a + e.b) / 2
+                guard (road.rim(c.x, c.z)?.gap ?? 9) < 2, simd_length(e.a - e.b) > 0.5, c.x - t.x0 > 0.1, t.x0 + AlpsTile.size - c.x > 0.1, c.z - t.z0 > 0.1, t.z0 + AlpsTile.size - c.z > 0.1 else { continue }
+                let met = (by[cell(c.x, c.z)] ?? []).contains { i in
+                    let o = edges[i]
+                    guard o.face != e.face else { return false }
+                    let d = o.b - o.a, u = min(max(simd_dot(c - o.a, d) / max(simd_length_squared(d), 1e-9), 0), 1)
+                    return simd_length(o.a + d * u - c) < 0.02
+                }
+                if met { continue }
+                // The land's own edge: there it hangs down under a strip.
+                open += 1
+                if let y = strip(c.x, c.z), y > c.y { continue }
+                holes.append(String(format: "%.1f %.1f %.1f, %.2f m long", c.x, c.y, c.z, simd_length(e.a - e.b)))
+            }
+            XCTAssertGreaterThan(open, 20, "\(t)")
+            XCTAssertTrue(holes.isEmpty, "\(t), s \(near.first ?? 0)-\(near.last ?? 0): \(holes.prefix(8))")
+            // Nowhere does it come up through the tarmac, not even between its points.
+            // (But over the lip that the last stretch ends in, with no road after it.)
+            let end = road.station(Float(road.count - 1)).p
+            var through: [String] = []
+            for q in stride(from: 0, to: m.i.count, by: 3) {
+                let a = v(m.i[q]), b = v(m.i[q + 1]), c = v(m.i[q + 2])
+                guard [a, b, c].contains(where: { road.rim($0.x, $0.z) != nil || road.underBridge($0.x, $0.z) != nil }) else { continue }
+                for i in 0...6 { for j in 0...(6 - i) {
+                    let p = a + (b - a) * (Float(i) / 6) + (c - a) * (Float(j) / 6)
+                    if let y = strip(p.x, p.z, of: tarmac), p.y > y - 0.005, p.y < y + 2, simd_distance(p, end) > 5 { through.append(String(format: "%.1f %.1f %.1f, %.2f m", p.x, p.y, p.z, p.y - y)) }
+                } }
+            }
+            XCTAssertTrue(through.isEmpty, "\(t), s \(near.first ?? 0)-\(near.last ?? 0): \(through.count) points of land through the tarmac: \(through.prefix(6))")
+            let drawn = Set(m.i)
+            // Past the strips' edge the land lies as it is, not in a trench.
+            let sunk = drawn.map(v).filter { p in
+                let x = (p.x - t.x0) / 2.5, z = (p.z - t.z0) / 2.5
+                guard abs(x - x.rounded()) < 0.001, abs(z - z.rounded()) < 0.001, (road.rim(p.x, p.z)?.gap ?? 9) > 1, road.underBridge(p.x, p.z) == nil else { return false }
+                return abs(p.y - (w.land.height(p.x, p.z) ?? p.y)) > 0.3
+            }
+            // (A skirt's lower edge is that far down on purpose; it lies on the tile's rim.)
+            let trench = sunk.filter { $0.x - t.x0 > 0.1 && t.x0 + AlpsTile.size - $0.x > 0.1 && $0.z - t.z0 > 0.1 && t.z0 + AlpsTile.size - $0.z > 0.1 }
+            XCTAssertTrue(trench.isEmpty, "\(t): \(trench.count) points sunk beside the road, \(trench.prefix(4))")
+            for k in near where road.corridor.structure(k) == 1 {
+                let c = road.station(Float(k))
+                for i in drawn {
+                    let p = v(i), d = p - c.p
+                    if abs(d.x) < 8, abs(d.z) < 8, abs(simd_dot(d, c.right)) < c.half, abs(d.x * c.right.z - d.z * c.right.x) < 0.5 { XCTAssertLessThan(p.y, c.p.y - 0.03, "land through the bridge at \(k)") }
+                }
+            }
+        }
     }
 
     /// The mountains the road sees: each square's triangles cover it once and all face up, from afar and near by; wherever the
@@ -428,6 +541,50 @@ final class AlpsTests: XCTestCase {
         }
         XCTAssertGreaterThan(close, 60)
         XCTAssertTrue(inRoad.isEmpty, "\(inRoad.count): \(inRoad.prefix(5))")
+    }
+
+    /// From the road no house shows its inside: whatever a look towards one meets first is the front of something. (Walls left
+    /// out where another building stood close by made shells of some: one could see straight through them.)
+    func test_housesAreNotShells() throws {
+        let w = try world(), route = w.bundle.route
+        let houses = try AlpsHouses(url: w.dir.appendingPathComponent(w.alps.buildings))
+        typealias Face = (a: SIMD3<Float>, u: SIMD3<Float>, v: SIMD3<Float>, middle: SIMD3<Float>)
+        var looks = 0, met = 0, through: [String] = []
+        for t in houses.tiles {
+            let stations = stride(from: 0, to: route.length, by: 12).filter { let p = route.planar(at: $0); return t.distance(Float(p.x), Float(-p.y)) < 40 }
+            guard !stations.isEmpty, let part = houses.mesh(t, .shell) else { continue }
+            let m = part.mesh
+            let faces: [Face] = stride(from: 0, to: m.i.count, by: 3).map { q in
+                func p(_ k: Int) -> SIMD3<Float> { let o = Int(m.i[q + k]) * m.stride; return SIMD3(m.v[o] + t.x0, m.v[o + 1] + part.base, m.v[o + 2] + t.z0) }
+                let a = p(0), b = p(1), c = p(2)
+                return (a, b - a, c - a, (a + b + c) / 3)
+            }
+            for s in stations {
+                let p = route.planar(at: s), eye = SIMD3(Float(p.x), Float(route.elevation(at: s)) + 2, Float(-p.y))
+                let near = faces.filter { abs($0.middle.x - eye.x) < 50 && abs($0.middle.z - eye.z) < 50 }
+                guard !near.isEmpty else { continue }
+                for k in 0..<36 {
+                    let turn = (Float(k) + 0.37) * .pi / 18, d = SIMD3(cosf(turn), 0.03, sinf(turn))
+                    var least = Float(40), front = true
+                    for f in near {
+                        let h = simd_cross(d, f.v), det = simd_dot(f.u, h)
+                        guard abs(det) > 1e-7 else { continue }
+                        let o = eye - f.a, x = simd_dot(o, h) / det, q = simd_cross(o, f.u), y = simd_dot(d, q) / det, far = simd_dot(f.v, q) / det
+                        // (A triangle's front is where its corners run counter-clockwise.)
+                        if x >= 0, y >= 0, x + y <= 1, far > 0.2, far < least { least = far; front = det > 0 }
+                    }
+                    looks += 1
+                    guard least < 40 else { continue }
+                    met += 1
+                    // (Behind a bank or under the ground nobody sees it.)
+                    let hidden = stride(from: Float(2), to: least, by: 1).contains { let q = eye + d * $0; return (w.land.height(q.x, q.z) ?? -.greatestFiniteMagnitude) > q.y }
+                    if !front, !hidden { through.append("s \(Int(s)), \(Int(least)) m off towards \(eye + d * least)") }
+                }
+            }
+        }
+        print("note \(looks) looks, \(met) met a house, \(through.count) its inside: \(through.prefix(12))")
+        XCTAssertGreaterThan(met, 2000)
+        XCTAssertLessThan(through.count, 4, "\(through)")
     }
 
     /// A part built on another thread keeps the material the render thread puts on it (a fader, for as long as it comes in).
