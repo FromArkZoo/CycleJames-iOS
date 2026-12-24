@@ -120,7 +120,7 @@ final class CourseCatalogTests: XCTestCase {
             XCTAssertGreaterThan(b.scenery?.buildings?.count ?? 0, 0, id)
             // The Stelvio's world has files of its own (`AlpsTests`).
             if let alps = c.alps {
-                for name in [alps.corridor, alps.tiles, alps.trees, alps.buildings, alps.photoDir, alps.sky, alps.photoMid.file, alps.photoFar.file] {
+                for name in [alps.corridor, alps.tiles, alps.trees, alps.buildings, alps.photoDir, alps.sky, alps.cover, alps.photoFar.file, alps.range.file, alps.range.look, alps.range.lie, alps.range.light] {
                     XCTAssertTrue(FileManager.default.fileExists(atPath: b.directory.appendingPathComponent(name).path), "\(id): \(name) missing")
                 }
                 continue

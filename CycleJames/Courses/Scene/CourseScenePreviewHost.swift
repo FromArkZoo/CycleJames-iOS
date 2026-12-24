@@ -10,7 +10,7 @@ import QuartzCore
 ///     -courseSpeedKph 8             constant speed; 0 = parked (camera holds)
 ///     -courseCadence 70             crank rpm
 ///     -courseCamera chase           chase | close | firstPerson | broadcast
-///     -courseQuality high           high | balanced | battery
+///     -courseQuality high           high | balanced | battery | auto (what the app picks for this phone)
 ///     -courseAdaptive               let the tier step down live when slow,
 ///                                   as an automatic tier does in a ride
 ///     -courseCameraOrbit            parked and not riding: the idle orbit
@@ -36,7 +36,7 @@ import QuartzCore
 ///     -courseCameraSweep            ride every mode over the whole route
 ///                                   without drawing and report clearance
 ///     -courseSweepSpan 12300-12800  that sweep over one stretch only
-///     -courseHUD                    render-loop and camera numbers on screen
+///     -courseHUD                    frames a second, render-loop and camera numbers on screen
 ///     -courseShotDir /path          where the plan and sweep write files
 ///                                   (default: the app's Documents folder)
 ///
@@ -85,7 +85,7 @@ struct CourseScenePreviewHost: View {
             speedKph: value("-courseSpeedKph").flatMap(Double.init) ?? 10,
             cadence: value("-courseCadence").flatMap(Double.init) ?? 80,
             camera: value("-courseCamera").flatMap(CameraMode.init(rawValue:)) ?? .chase,
-            quality: value("-courseQuality").flatMap(GraphicsQuality.init(rawValue:)) ?? .high
+            quality: value("-courseQuality").map(GraphicsQuality.resolved(setting:)) ?? .high
         )
         r.adaptive = flag("-courseAdaptive")
         r.orbit = flag("-courseCameraOrbit")
@@ -225,7 +225,8 @@ struct CourseScenePreviewHost: View {
     /// Development read-out, polled from the main thread (approximate by design).
     @MainActor
     private func runHUD() async {
-        var counted = (time: CACurrentMediaTime(), frames: coordinator?.frameCount ?? 0)
+        var counted = (time: CACurrentMediaTime(), frames: coordinator?.frameCount ?? 0), shown = counted, lately: [Double] = [], slowest = Double.infinity
+        let started = CACurrentMediaTime()
         while !Task.isCancelled {
             // For the console: frames a second over each five.
             let now = CACurrentMediaTime(), frames = coordinator?.frameCount ?? 0
@@ -233,13 +234,20 @@ struct CourseScenePreviewHost: View {
                 print(String(format: "preview %.1f fps", Double(frames - counted.frames) / (now - counted.time)))
                 counted = (now, frames)
             }
+            // On screen: over the last second, and the slowest second since the first five.
+            if now - shown.time >= 0.25 {
+                lately = (lately + [Double(frames - shown.frames) / (now - shown.time)]).suffix(4)
+                shown = (now, frames)
+                if now - started > 5, lately.count == 4 { slowest = min(slowest, lately.reduce(0, +) / 4) }
+            }
+            let fps = lately.isEmpty ? 0 : lately.reduce(0, +) / Double(lately.count)
             let snap = stateBox.read()
             let cam = scnView?.pointOfView?.presentation.simdWorldPosition ?? .zero
             let pose = bundle?.route.pose(at: snap.s, lateral: snap.lateralM).position ?? .zero
             let live = coordinator?.liveQualitySteps.map(\.description).joined(separator: ", ") ?? ""
             hudText = String(
-                format: "playing %@  frames %d  s %.1f  run %@  mode %@\ncam-rider %.2f m  dy %.2f m  exposure %+.2f EV%@",
-                (scnView?.isPlaying ?? false) ? "yes" : "no", coordinator?.frameCount ?? -1, snap.s,
+                format: "%.0f FPS, slowest %.0f, %@\nplaying %@  frames %d  s %.1f  run %@  mode %@\ncam-rider %.2f m  dy %.2f m  exposure %+.2f EV%@",
+                fps, slowest.isFinite ? slowest : 0, request.quality.rawValue, (scnView?.isPlaying ?? false) ? "yes" : "no", coordinator?.frameCount ?? -1, snap.s,
                 snap.isRunning ? "yes" : "no", camera.rawValue, simd_distance(cam, pose), cam.y - pose.y,
                 coordinator?.exposureEV ?? 0, live.isEmpty ? "" : "\nlive: " + live
             )
@@ -405,13 +413,13 @@ struct CourseScenePreviewHost: View {
         guard let colour = target(.bgra8Unorm_srgb, samples: 4), let depth = target(.depth32Float, samples: 4), let out = target(.bgra8Unorm_srgb, samples: 1) else { return }
         let source = RenderSource(scene: scene, camera: camera, device: device, technique: view.technique)
         nonisolated(unsafe) let targets = (colour, depth, out, queue)
-        let times: [Double] = await withCheckedContinuation { done in
+        let (times, busy): ([Double], [Double]) = await withCheckedContinuation { done in
             DispatchQueue.global(qos: .userInitiated).async {
                 let renderer = SCNRenderer(device: source.device, options: nil)
                 renderer.scene = source.scene
                 renderer.pointOfView = source.camera
                 renderer.technique = source.technique
-                var ms: [Double] = []
+                var ms: [Double] = [], own: [Double] = []
                 for k in 0..<44 {
                     let began = CACurrentMediaTime()
                     let p = MTLRenderPassDescriptor()
@@ -421,12 +429,62 @@ struct CourseScenePreviewHost: View {
                     guard let b = targets.3.makeCommandBuffer() else { continue }
                     renderer.render(atTime: CACurrentMediaTime(), viewport: CGRect(x: 0, y: 0, width: targets.2.width, height: targets.2.height), commandBuffer: b, passDescriptor: p)
                     b.commit(); b.waitUntilCompleted()
-                    if k >= 4 { ms.append((CACurrentMediaTime() - began) * 1000) }
+                    if k >= 4 { ms.append((CACurrentMediaTime() - began) * 1000); own.append((b.gpuEndTime - b.gpuStartTime) * 1000) }
                 }
-                done.resume(returning: ms.sorted())
+                // -courseGPUParts treesFar,road: what each kind of thing costs, hidden and shown again in turn within the same minute.
+                let args = ProcessInfo.processInfo.arguments
+                if let i = args.firstIndex(of: "-courseGPUParts"), i + 1 < args.count {
+                    let kinds = args[i + 1].split(separator: ",").map(String.init)
+                    var nodes: [String: [SCNNode]] = [:]
+                    source.scene.rootNode.enumerateHierarchy { n, _ in if let k = n.name, kinds.contains(k) { nodes[k, default: []].append(n) } }
+                    var cpu: [String: [Double]] = [:]
+                    // Three frames on their way at a time, so that the GPU never waits and never slows its clock: milliseconds a frame.
+                    func frame(_ hidden: String?, small: Bool = false) -> Double {
+                        SCNTransaction.begin(); SCNTransaction.animationDuration = 0
+                        for (k, list) in nodes { for n in list { n.isHidden = k == hidden || hidden == "all" } }
+                        SCNTransaction.commit()
+                        let slots = DispatchSemaphore(value: 3), lock = NSLock(), share = small ? 4 : 1
+                        nonisolated(unsafe) var ends: [Double] = []
+                        var encoding = 0.0
+                        for _ in 0..<22 {
+                            slots.wait()
+                            guard let b = targets.3.makeCommandBuffer() else { slots.signal(); continue }
+                            let p = MTLRenderPassDescriptor()
+                            p.colorAttachments[0].texture = targets.0; p.colorAttachments[0].resolveTexture = targets.2
+                            p.colorAttachments[0].loadAction = .clear; p.colorAttachments[0].storeAction = .multisampleResolve
+                            p.depthAttachment.texture = targets.1; p.depthAttachment.loadAction = .clear; p.depthAttachment.storeAction = .dontCare
+                            let t0 = CACurrentMediaTime()
+                            defer { encoding += CACurrentMediaTime() - t0 }
+                            renderer.render(atTime: t0, viewport: CGRect(x: 0, y: 0, width: targets.2.width / share, height: targets.2.height / share), commandBuffer: b, passDescriptor: p)
+                            b.addCompletedHandler { _ in lock.lock(); ends.append(CACurrentMediaTime()); lock.unlock(); slots.signal() }
+                            b.commit()
+                        }
+                        for _ in 0..<3 { slots.wait() }
+                        for _ in 0..<3 { slots.signal() }
+                        cpu[hidden ?? (small ? "small" : "-"), default: []].append(encoding * 1000 / 22)
+                        guard ends.count > 12 else { return .nan }
+                        return (ends[ends.count - 1] - ends[5]) * 1000 / Double(ends.count - 6)
+                    }
+                    func middle(_ x: [Double]) -> Double { x.sorted()[x.count / 2] }
+                    var whole: [Double] = [], tiny: [Double] = [], saved: [String: [Double]] = [:]
+                    for _ in 0..<5 {
+                        var last = frame(nil)
+                        whole.append(last); tiny.append(frame(nil, small: true))
+                        for k in kinds {
+                            let less = frame(k), next = frame(nil)
+                            saved[k, default: []].append((last + next) / 2 - less)
+                            whole.append(next); last = next
+                        }
+                    }
+                    let w = whole.sorted()
+                    print(String(format: "gpu parts: whole %.1f ms (%.1f to %.1f; a sixteenth of the pixels %.1f); ", middle(whole), w[w.count / 10], w[w.count * 9 / 10], middle(tiny))
+                          + kinds.map { String(format: "%@ %.1f", $0, middle(saved[$0]!)) }.joined(separator: ", ")
+                          + "; encoding " + cpu.sorted { $0.key < $1.key }.map { String(format: "%@ %.1f (%d)", $0.key, middle($0.value), nodes[$0.key]?.count ?? 0) }.joined(separator: ", "))
+                }
+                done.resume(returning: (ms.sorted(), own.sorted()))
             }
         }
-        if !times.isEmpty { print(String(format: "gpu %dx%d: fastest %.1f ms, fifth %.1f ms, median %.1f ms", w, h, times[0], times[4], times[times.count / 2])) }
+        if !times.isEmpty { print(String(format: "gpu %dx%d: fastest %.1f ms, fifth %.1f ms, median %.1f ms", w, h, times[0], times[4], times[times.count / 2]) + String(format: "; the GPU alone %.1f, %.1f, %.1f ms", busy[0], busy[4], busy[busy.count / 2])) }
         view.rendersContinuously = true
         view.isPlaying = true
     }

@@ -2,55 +2,6 @@ import SceneKit
 import UIKit
 import simd
 
-/// The houses (`buildings.bin`), finished meshes by tile.
-final class AlpsHouses: @unchecked Sendable {
-    private struct Entry { let y0: Float, vertices: Int, triangles: Int, at: Int, count: Int }
-    private let data: Data
-    private var entries: [AlpsTile: Entry] = [:]
-
-    init(url: URL) throws {
-        var r = try AlpsReader(url, magic: "CJAB")
-        _ = r.read(UInt32.self)
-        let n = Int(r.read(UInt32.self))
-        let body = r.at + n * 24
-        for _ in 0..<n {
-            let t = AlpsTile(i: Int(r.read(Int16.self)), j: Int(r.read(Int16.self)))
-            let y = r.read(Float.self), nv = Int(r.read(UInt32.self)), nt = Int(r.read(UInt32.self)), off = Int(r.read(UInt32.self)), len = Int(r.read(UInt32.self))
-            entries[t] = Entry(y0: y, vertices: nv, triangles: nt, at: body + off, count: len)
-        }
-        data = r.data
-    }
-
-    var tiles: [AlpsTile] { Array(entries.keys) }
-
-    /// A tile's houses, positions from its north-west corner and `base`.
-    func mesh(_ t: AlpsTile) -> (mesh: AlpsMesh, base: Float)? {
-        guard let e = entries[t] else { return nil }
-        let raw = AlpsReader.inflate(data.subdata(in: e.at..<(e.at + e.count)))
-        let n = e.vertices
-        guard raw.count == n * 36 + e.triangles * 12 else { return nil }
-        var m = AlpsMesh.built()
-        m.reserve(n, e.triangles)
-        raw.withUnsafeBytes { p in
-            // The vertices' bytes stand plane by plane: byte 0 of every vertex, then byte 1, ...
-            func f(_ v: Int, _ o: Int) -> Float {
-                Float(bitPattern: UInt32(p[o * n + v]) | UInt32(p[(o + 1) * n + v]) << 8 | UInt32(p[(o + 2) * n + v]) << 16 | UInt32(p[(o + 3) * n + v]) << 24)
-            }
-            func c(_ v: Int, _ o: Int) -> Float { let q = Float(p[o * n + v]) / 255; return q * q }
-            for v in 0..<n {
-                m.put(SIMD3(f(v, 0), f(v, 4), f(v, 8)), SIMD3(f(v, 12), f(v, 16), f(v, 20)), SIMD2(f(v, 24), f(v, 28)),
-                      SIMD2(Float(p[35 * n + v]), c(v, 32)), SIMD2(c(v, 33), c(v, 34)))
-            }
-            for k in 0..<e.triangles {
-                let o = n * 36 + k * 12
-                m.tri(p.loadUnaligned(fromByteOffset: o, as: UInt32.self), p.loadUnaligned(fromByteOffset: o + 4, as: UInt32.self),
-                      p.loadUnaligned(fromByteOffset: o + 8, as: UInt32.self))
-            }
-        }
-        return (m, e.y0)
-    }
-}
-
 /// The numbered boards at the hairpins, the boards at the foot and on the pass, and the line across the road there.
 enum AlpsSigns {
     static let columns = 8, rows = 8

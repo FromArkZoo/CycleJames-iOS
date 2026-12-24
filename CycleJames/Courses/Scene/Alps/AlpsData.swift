@@ -24,10 +24,15 @@ struct AlpsFile: Codable, Sendable {
     /// The road past the end of the ride, a point a metre: drawn, never ridden.
     struct Onward: Codable, Sendable { let east, north, elev, widthM: [Double] }
 
+    /// The mountains as the road sees them (`AlpsRange`): their mesh, and pictures of their colour and snow, of the way they
+    /// face, and of the light that reaches them.
+    struct Range: Codable, Sendable { let file, look, lie, light: String }
+
     let tileM: Double
-    let corridor, tiles, trees, buildings, photoDir, sky: String
+    let corridor, tiles, trees, buildings, photoDir, sky, cover: String
     let photoGutterPx: Int
-    let photoMid, photoFar: Photo
+    let photoFar: Photo
+    let range: Range
     let hairpins: [Hairpin]
     var onward: Onward? = nil
 }
@@ -251,7 +256,7 @@ final class AlpsForestMap: @unchecked Sendable {
     }
 }
 
-/// The aerial photo: road-side tiles decoded as they are needed, and the two wide pictures.
+/// The aerial photo: road-side tiles decoded as they are needed, and the wide picture.
 final class AlpsPhotos: @unchecked Sendable {
     /// A tile's colours at a metre a pixel, linear, for the meshes that carry their own (the verges, the grass).
     struct Colours: Sendable {
@@ -354,7 +359,7 @@ final class AlpsPhotos: @unchecked Sendable {
         return (tex, Float(img.inset))
     }
 
-    /// `photo_*.astcm`: "CJAM", u32 width, height, levels, then ASTC 4 x 4 blocks level after level.
+    /// `photo_far.astcm`: "CJAM", u32 width, height, levels, then ASTC 4 x 4 blocks level after level.
     static func wide(_ url: URL, device: MTLDevice, skip: Int = 0) -> MTLTexture? {
         guard var r = try? AlpsReader(url, magic: "CJAM") else { return nil }
         let w = Int(r.read(UInt32.self)), h = Int(r.read(UInt32.self)), levels = Int(r.read(UInt32.self))

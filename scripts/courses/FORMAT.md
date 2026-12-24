@@ -241,12 +241,37 @@ Numbers are little-endian. "Deflated" is raw deflate (zlib's -15).
 - **`alps.trees`** `CJAF`, u32 version, u32 count; per tile i16 i, i16 j, f32 base, u32 trees, u32 offset, u32
   length; deflated records: u16 x and z from the north-west corner, 5 mm, u16 y over the base, cm, u8 height in
   sixths of a metre, u8 species (0 spruce, 1 larch, 2 Arolla pine, 3 broadleaf, 4 dwarf pine) + 8 x seed.
-- **`alps.buildings`** `CJAB`, u32 version, u32 count; per tile i16 i, i16 j, f32 base, u32 vertices, u32
-  triangles, u32 offset, u32 length; deflated: 36 bytes a vertex, byte planes (f32 position, normal and uv, u8
-  colour as a square root, u8 stuff, `AlpsStuff`), then u32 indices.
-- **`alps.photoDir`** a HEIC a tile, with `photoGutterPx` of its neighbours round it. `photoMid` and `photoFar` are
-  single ASTC pictures (`CJAM`, u32 width, height, levels) of the wider land.
+- **`alps.buildings`** `CJAB`, u32 version (2), u32 count, u32 names of inns, each u8 length and
+  UTF-8 (their walls bear them, by number); per tile i16 i, i16 j, u16 a bit for each of its 4 x 4
+  squares of 80 m that has a house in it (by rows from the north-west), u32 houses, u32 faces, u32 pieces, u32 offset,
+  u32 length; deflated: 22 bytes a house, then all faces and all pieces, house after house, both as byte planes of
+  the difference from the record before. A house: 3 x f32 where it stands, from the tile's north-west corner (y over
+  the sea), u8 its square, u8 pad, 3 x u16 faces (always drawn; from afar only; close by only), u16 pieces (close by
+  only). A face, 56 bytes: 4 corners of 3 x i16, 2.5 mm; 4 x 2 x i16, 5 mm, what its uv differs by from metres along
+  and up it; 4 x u8 height over the ground (+1 m) and 4 x u8 how far under eaves or balcony, 5 cm; these stand as
+  steps between the corners (first, second - first, third - second, fourth - first - third + second). Then u16 kind
+  (`AlpsHouses.Kind`) + 32 x scan (`bake_houses.py`'s order) + 512 x a number of its own; 3 x u8 colour as a square
+  root; u8 and u16 of the kind's own (`AlpsShaders.houseSurface`: a window's size, frame and panes, say). A piece,
+  34 bytes: i16 start, whole length and the step to the last of a row, 2.5 mm, i8 its side, u8 light, u16 width and
+  height, mm, u8 how many, u8 form (`AlpsJoiner.Form`; + 16: open ended), then kind, colour and own figure as above.
+- **`alps.photoDir`** a HEIC a tile, with `photoGutterPx` of its neighbours round it. `photoFar` is a
+  single ASTC picture (`CJAM`, u32 width, height, levels) of the wider land.
+- **`alps.range`** the mountains wherever the road sees them, from half a kilometre away (`AlpsRange`, `stelvio_range.py`).
+  `file`: `CJAR`, u32 version, u32 squares, u32 pictures; per square of 1280 m i16 i, i16 j, f32 base, u32 points, u32
+  offset, u32 length, 4 x u16 the picture of each quarter (north-west, north-east, south-west, south-east); per picture i16
+  i, i16 j of its south-west corner in units of 640 m, u16 size in the same; then deflated blobs: 257 x 257 x u8 from the
+  north-west, 0 no point, 1 a point for near by, 2 for afar as well, 5 m apart, then the points' heights in 5 cm over the
+  base (differences in row order, zig-zag, low, middle and high bytes). The points alone say what the triangles are: a
+  square of 320 m is two right-angled ones, its diagonal from north-west to south-east where row + column is even and the
+  other way where odd, each halved while there is a point at the middle of its long side.
+  `look`, `lie`, `light`: one layer a picture, `CJAY`, u32 kind (0 ASTC 4 x 4 sRGB, 1 EAC RG11), u32 points a side, u32
+  layers, u32 levels, then each level's layers in turn; 256 points of its own ground and a rim of 8 of its neighbours'.
+  `look` is the ground's colour without light or snow, and in alpha 1 - 0.8 x how readily snow lies there (0.5: its edge);
+  `lie` the normal's east and south parts, halved, about 0.5; `light`, at half the size, the share of the sun (it never
+  moves) and of the sky.
 - **`alps.sky`** u8 on `terrain.near`'s grid: the share of the sky each place sees.
+- **`alps.cover`** `CJAV`, u32 version, then deflated, on the same grid: a plane of u8 for how readily snow lies (128 its
+  edge, as in `alps.range`), and one for the share of the ground under trees.
 - **`alps.hairpins`** the numbered tornanti: `s`, `side` (1 to the right) and the height on the sign.
 - **`alps.onward`** the road past the end of the ride, a point a metre: drawn, never ridden, in no figure.
 
@@ -255,10 +280,18 @@ Sun, cloud, snow on the ground, falling snow and how far one sees are all functi
 Nor are the shadows: the app draws them, from the sun's side, into maps that lie still on the ground (`AlpsSunMap`).
 
 Pipeline: `stelvio_fetch.py` (the province's 2.5 m DTM and DSM and its 2023 orthophoto, Copernicus GLO-30, OSM;
-into `.cache/stelvio`), then `stelvio_build.py`. Rock, walls, ground, snow and tarmac come from CC0 photo scans:
+into `.cache/stelvio`), then `stelvio_build.py`, whose steps `range…` (`stelvio_range.py`) make the mountains. Rock, walls, ground, snow and tarmac come from CC0 photo scans:
 `textures/fetch_scans.py` downloads those in `textures/scans.json` (author, page, licence and checksum of each) into
-`.cache/scans`, and `textures/bake_scans.py` turns them into the app's textures. `textures/bake_alps.py` makes the
-plants and tree models, with leaves, grass and bark from the same scans, and `textures/bake_sky_alps.py` the sky. The gradients come from the DTM under the carriageway, smoothed over 14 m
+`.cache/scans`, and `textures/bake_scans.py` turns them into the app's textures. `textures/bake_houses.py` does the
+houses' plaster, timber and roofs (as `texture2d_array`s: SceneKit takes eight textures a material), and
+`stelvio_houses.py` builds the houses: outlines from OSM, heights and ridges from the DSM, roof colours from the
+orthophoto, and windows, balconies and joinery made up after what is usual there. The plants are scans as well,
+made by `textures/plants` in four steps: `parts.py` cuts twigs, leaves and tufts out of the scanned plants; `grow.py`
+and `merge.py` grow boughs, trees and strips of meadow from them; `render.py` (Blender) photographs those from all
+sides; and `cards.py` packs the photographs and builds the trees' meshes (`cj_alps_plants`, `cj_alps_far`,
+`cj_alps_trees.bin`). `textures/bake_sky_alps.py` makes the sky.
+
+The gradients come from the DTM under the carriageway, smoothed over 14 m
 (sigma) with bridges, galleries and stray walls carried over.
 
 ## Pipeline-only data

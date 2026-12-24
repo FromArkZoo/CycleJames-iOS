@@ -1,7 +1,8 @@
 import SceneKit
 import simd
 
-/// The baked tree meshes (`cj_alps_trees.bin`, bake_alps.py `bake_trees`), of unit height, near and middle detail.
+/// The baked plants (`cj_alps_trees.bin`, scripts/courses/textures/plants/cards.py `write`): tree meshes of unit height, near and
+/// middle detail, and where everything lies in the plants' pictures.
 struct AlpsTrees: Sendable {
     struct Shape: Sendable {
         /// 10 floats a vertex: position, normal, atlas place, occlusion, sway.
@@ -13,48 +14,87 @@ struct AlpsTrees: Sendable {
     struct Kind: Sendable {
         /// 0-4 as `AlpsForestMap.Tree.species`; 103 a leafy bush.
         let species: Int
-        /// Half the width of its picture, in heights.
+        /// The heights of the trees it stands for, metres.
+        let heights: Range<Float>
+        /// Half the width of its pictures, in heights.
         let half: Float
+        /// Its first view in cj_alps_far: left, top, one view's width, bottom. The others follow to the right (`views` of them).
+        let view: SIMD4<Float>
+        /// The crown's outline: how much of a view's half width it takes at the foot and at the top, and how high up it takes all.
+        let crown: SIMD3<Float>
         let near, mid: Shape
-        /// Its cell in cj_alps_impostor.
-        let cell: Int
+        /// Scrub lies on the ground all round, its stems buried: how deep, in heights.
+        var sunk: Float { species == 4 || species == 103 ? 0.17 : 0 }
+        /// How wide a tree is for its kind; scrub grows into cushions of any size.
+        func spread(_ t: AlpsForestMap.Tree) -> Float { (0.88 + (sunk > 0 ? 0.75 : 0.24) * Float((t.seed * 7) % 32) / 32) }
     }
 
+    /// A strip of meadow in cj_alps_plants: left, top, right, bottom; its size in metres; and its mean colour (linear).
+    struct Tuft: Sendable {
+        let place: SIMD4<Float>, size: SIMD2<Float>, colour: SIMD3<Float>
+    }
+
+    /// Sides a tree is seen from in its pictures (`AlpsShaders.plantLib` has the same).
+    static let views = 6
     let kinds: [Kind]
+    let tufts: [Tuft]
     private let of: [Int: [Int]]
 
     init?(textures: WorldTextures) {
         guard let url = Bundle.main.url(forResource: "cj_alps_trees", withExtension: "bin")
                 ?? Bundle.main.url(forResource: "cj_alps_trees", withExtension: "bin", subdirectory: "CourseTextures"),
-              var r = try? AlpsReader(url, magic: "CJAT") else { return nil }
-        let n = Int(r.read(UInt32.self)), head = Int(r.read(UInt32.self))
+              var r = try? AlpsReader(url, magic: "CJTR") else { return nil }
+        let n = Int(r.read(UInt32.self)), strips = Int(r.read(UInt32.self)), head = n * 60 + strips * 36
         let raw = AlpsReader.inflate(r.data.subdata(in: r.at..<r.data.count))
-        guard raw.count > head, head == n * 24 else { return nil }
-        var out: [Kind] = [], at = head
+        guard raw.count > head else { return nil }
+        var out: [Kind] = [], grown: [Tuft] = [], at = head
         raw.withUnsafeBytes { p in
+            func f(_ o: Int) -> Float { p.loadUnaligned(fromByteOffset: o, as: Float.self) }
             func shape(_ o: Int) -> Shape {
                 let nv = Int(p.loadUnaligned(fromByteOffset: o, as: UInt32.self)), nt = Int(p.loadUnaligned(fromByteOffset: o + 4, as: UInt32.self))
-                let v = (0..<nv * 10).map { p.loadUnaligned(fromByteOffset: at + $0 * 4, as: Float.self) }
-                at += nv * 40
+                var v = [Float](); v.reserveCapacity(nv * 10)
+                for k in 0..<nv {
+                    let q = at + k * 18
+                    for j in 0..<3 { v.append(Float(p.loadUnaligned(fromByteOffset: q + j * 2, as: Int16.self)) / 16_000) }
+                    for j in 0..<3 { v.append(Float(p.loadUnaligned(fromByteOffset: q + 6 + j, as: Int8.self)) / 127) }
+                    for j in 0..<2 { v.append(Float(p.loadUnaligned(fromByteOffset: q + 10 + j * 2, as: UInt16.self)) / 65_535) }
+                    v.append(Float(p[q + 9]) / 255); v.append(Float(p[q + 14]) / 255)
+                }
+                at += nv * 18
                 let i = (0..<nt * 3).map { p.loadUnaligned(fromByteOffset: at + $0 * 2, as: UInt16.self) }
                 at += nt * 6
                 return Shape(v: v, i: i)
             }
             for k in 0..<n {
-                let o = k * 24
-                let near = shape(o + 8), mid = shape(o + 16)
-                out.append(Kind(species: Int(p.loadUnaligned(fromByteOffset: o, as: UInt32.self)), half: p.loadUnaligned(fromByteOffset: o + 4, as: Float.self),
-                                near: near, mid: mid, cell: k))
+                let o = k * 60, near = shape(o + 44), mid = shape(o + 52)
+                out.append(Kind(species: Int(p.loadUnaligned(fromByteOffset: o, as: UInt32.self)), heights: f(o + 4)..<f(o + 8), half: f(o + 12),
+                                view: SIMD4(f(o + 16), f(o + 20), f(o + 24), f(o + 28)), crown: SIMD3(f(o + 32), f(o + 36), f(o + 40)), near: near, mid: mid))
+            }
+            for k in 0..<strips {
+                let o = n * 60 + k * 36
+                grown.append(Tuft(place: SIMD4(f(o), f(o + 4), f(o + 8), f(o + 12)), size: SIMD2(f(o + 16), f(o + 20)), colour: SIMD3(f(o + 24), f(o + 28), f(o + 32))))
             }
         }
-        kinds = out
+        guard grown.count == Strip.allCases.count else { return nil }
+        kinds = out; tufts = grown
         of = Dictionary(grouping: out.indices, by: { out[$0].species })
     }
 
+    /// The strips of meadow, in the file's order (grow.py `TUFTS`).
+    enum Strip: Int, CaseIterable { case grass, grass2, flowers, flowers2, sedge, herbs, fern, heath }
+
     func kind(_ t: AlpsForestMap.Tree) -> Kind? {
-        let list = of[t.species == 3 && t.height < 2.5 ? 103 : t.species] ?? []
-        return list.isEmpty ? nil : kinds[list[t.seed % list.count]]
+        guard let list = of[t.species == 3 && t.height < 2.5 ? 103 : t.species] else { return nil }
+        var n = 0
+        for k in list where kinds[k].heights.contains(t.height) { n += 1 }
+        guard n > 0 else { return nil }
+        var pick = t.seed % n
+        for k in list where kinds[k].heights.contains(t.height) { if pick == 0 { return kinds[k] }; pick -= 1 }
+        return nil
     }
+
+    /// How a tree is turned, radians: its mesh, and which of its pictures faces the eye.
+    static func turn(_ t: AlpsForestMap.Tree) -> Float { (Float(t.seed) * 0.619 + t.x).truncatingRemainder(dividingBy: 2 * .pi) }
 }
 
 /// Meshes trees, grass and boulders for the streamer.
@@ -90,9 +130,9 @@ final class AlpsPlanter: @unchecked Sendable {
         for tree in stand(t) where Int(tree.x / Self.cell) == cx && Int(tree.z / Self.cell) == cz {
             guard let k = trees.kind(tree) else { continue }
             let shape = near ? k.near : k.mid
-            let a = Float(tree.seed) * 0.619 + tree.x, c = cos(a), s = sin(a)
-            let h = tree.height, w = h * (0.88 + 0.24 * Float((tree.seed * 7) % 32) / 32)
-            let y0 = tree.y - base - 0.12, tone = 0.80 + 0.40 * Float((tree.seed * 13) % 32) / 32
+            let a = AlpsTrees.turn(tree), c = cos(a), s = sin(a)
+            let h = tree.height, w = h * k.spread(tree)
+            let y0 = tree.y - base - 0.12 - k.sunk * h, tone = 0.80 + 0.40 * Float((tree.seed * 13) % 32) / 32
             let first = UInt32(m.count)
             m.reserve(shape.count, shape.i.count / 3)
             shape.v.withUnsafeBufferPointer { v in
@@ -112,32 +152,29 @@ final class AlpsPlanter: @unchecked Sendable {
     }
 
     /// The whole tile's trees as a picture each, for the distance: its corners to the side of the foot along x, for the shader to
-    /// turn to the eye (`AlpsShaders.plantGeometry`) and to the sun (`AlpsSunMap`).
+    /// turn to the eye (`AlpsShaders.plantGeometry`) and to the sun (`AlpsSunMap`), and to choose the view that is seen from there:
+    /// channel 1 holds a view's width, channel 3 how the tree is turned.
     func pictures(_ t: AlpsTile, base: Float) -> AlpsMesh {
         var m = AlpsMesh(channels: 4)
         let list = stand(t)
-        m.reserve(list.count * 4, list.count * 2)
+        m.reserve(list.count * 6, list.count * 4)
         for tree in list {
             // Low scrub reads as ground from afar.
             guard tree.height > 1.6 || tree.seed % 3 == 0, let k = trees.kind(tree) else { continue }
-            let h = tree.height * 1.03, w = tree.height * k.half * (0.88 + 0.24 * Float((tree.seed * 7) % 32) / 32)
-            let y0 = tree.y - base - tree.height * 0.01 - 0.1, tone = 0.80 + 0.40 * Float((tree.seed * 13) % 32) / 32
-            var u0 = (Float(k.cell % 8) + 0.004) / 8, u1 = (Float(k.cell % 8) + 0.996) / 8
-            let v0 = (Float(k.cell / 8) + 0.002) / 2, v1 = (Float(k.cell / 8) + 0.998) / 2
-            // Every other one the other way round.
-            if tree.seed % 2 == 0 { swap(&u0, &u1) }
-            let foot = SIMD3<Float>(tree.x, y0, tree.z), id = SIMD2<Float>(tree.x, tree.z), look = SIMD2<Float>(tone, 0.72)
-            func put(_ side: Float, _ up: Float, _ u: Float, _ v: Float) -> UInt32 {
-                m.put(foot + SIMD3(side * w, up * h, 0), SIMD3(side, up, w), SIMD2(u, v), SIMD2(0.62 + 0.38 * up, 0), id, look)
+            let h = tree.height * 1.03, w = tree.height * k.half * k.spread(tree)
+            let y0 = tree.y - base - tree.height * (0.01 + k.sunk) - 0.1, tone = 0.80 + 0.40 * Float((tree.seed * 13) % 32) / 32
+            let foot = SIMD3<Float>(tree.x, y0, tree.z), id = SIMD2<Float>(tree.x, tree.z), look = SIMD2<Float>(tone, AlpsTrees.turn(tree)), e = k.view
+            func put(_ side: Float, _ up: Float) -> UInt32 {
+                m.put(foot + SIMD3(side * w, up * h, 0), SIMD3(side, up, w), SIMD2(e.x + e.z * (0.5 + 0.5 * side), e.w + (e.y - e.w) * up), SIMD2(e.z, 0), id, look)
             }
-            m.quad(put(-1, 0, u0, v1), put(1, 0, u1, v1), put(1, 1, u1, v0), put(-1, 1, u0, v0))
+            let left = put(-1, k.crown.z), right = put(1, k.crown.z)
+            m.quad(put(-k.crown.x, 0), put(k.crown.x, 0), right, left)
+            m.quad(left, right, put(k.crown.y, 1), put(-k.crown.y, 1))
         }
         return m
     }
 
     // MARK: The roadside
-
-    private static let sprite: [String: Int] = ["grass": 6, "flowers": 7, "sedge": 8, "fern": 11, "heath": 13, "leaves": 5]
 
     /// Tufts, flowers and boulders beside one stretch of road; positions from `origin`.
     func roadside(_ s0: Int, _ s1: Int, origin: SIMD3<Float>) -> (plants: AlpsMesh, rocks: AlpsMesh) {
@@ -146,7 +183,7 @@ final class AlpsPlanter: @unchecked Sendable {
         let length = Float(s1 - s0), deep: Float = 16
         let alt = road.station(Float(s0)).p.y
         let grown = 1 - smoothstepF(2150, 2440, alt)
-        let tries = Int(reach.tufts * length * deep)
+        let tries = Int(reach.tufts * 2.1 * length * deep)
         for right in [false, true] {
             let sg: Float = right ? 1 : -1
             // A place beside the road, its ground and colour; nil where it isn't open ground.
@@ -173,31 +210,36 @@ final class AlpsPlanter: @unchecked Sendable {
             }
             if grown > 0.02 {
                 for _ in 0..<tries {
-                    let s = Float(s0) + r.unit() * length, d = 0.45 + powf(r.unit(), 1.5) * deep
+                    let s = Float(s0) + r.unit() * length, d = 0.45 + powf(r.unit(), 1.15) * deep
                     let u = r.unit(), v = r.unit(), w = r.unit(), turn = r.unit() * .pi
                     guard u < grown, let q = place(s, d) else { continue }
                     let lum = simd_dot(q.colour, SIMD3(0.2126, 0.7152, 0.0722))
                     let green = (q.colour.y - max(q.colour.x * 0.92, q.colour.z)) / max(lum, 0.02)
                     guard green > 0.02 + 0.10 * v || d < 1.1 && v < 0.5 else { continue }
-                    let name: String
-                    if alt > 1750, w < smoothstepF(1750, 2300, alt) * 0.8 { name = w < 0.12 ? "heath" : "sedge" }
-                    else if w > 0.99 - 0.34 * patch(q.p), d > 0.7 { name = "flowers" }
-                    else if w > 0.80, alt < 1600, lum < 0.08 { name = "fern" }
-                    else { name = "grass" }
-                    let tall = (0.30 + 0.34 * r.unit()) * (1 - 0.5 * smoothstepF(1400, 2300, alt)) * (0.55 + 0.45 * smoothstepF(0.4, 2.2, d))
-                    let wide = tall * (0.75 + 0.5 * r.unit()), k = Self.sprite[name]!
-                    let tone = min(max(0.70 + lum * 4.2, 0.72), 1.55)
-                    let u0 = (Float(k % 4) + 0.008) / 4, u1 = (Float(k % 4) + 0.992) / 4, v0 = (Float(k / 4) + 0.008) / 4, v1 = (Float(k / 4) + 0.992) / 4
-                    let foot = q.p - origin - SIMD3(0, 0.03, 0), id = SIMD2(foot.x, foot.z), n = SIMD3<Float>(0, 1, 0)
-                    for e in 0..<2 {
-                        let a = turn + Float(e) * .pi / 2, x = SIMD3<Float>(cos(a), 0, sin(a)) * wide, y = SIMD3<Float>(0, tall, 0)
-                        let flat = name == "fern"
-                        let p0 = m.put(foot - x, n, flat ? SIMD2(u0, v1) : SIMD2(u0, v1), SIMD2(0.55, 0), id, SIMD2(tone, tall))
-                        let p1 = m.put(foot + x, n, SIMD2(u1, v1), SIMD2(0.55, 0), id, SIMD2(tone, tall))
-                        let p2 = m.put(foot + x + y, n, SIMD2(u1, v0), SIMD2(1, 1), id, SIMD2(tone, tall))
-                        let p3 = m.put(foot - x + y, n, SIMD2(u0, v0), SIMD2(1, 1), id, SIMD2(tone, tall))
-                        m.quad(p0, p1, p2, p3)
-                    }
+                    let strip: AlpsTrees.Strip
+                    if alt > 1700, w < smoothstepF(1700, 2250, alt) * 0.85 { strip = w < 0.22 ? .heath : .sedge }
+                    else if w > 0.99 - 0.40 * patch(q.p), d > 0.6 { strip = v < 0.5 ? .flowers : .flowers2 }
+                    else if lum < 0.075, alt < 1700, w > 0.45 { strip = w > 0.80 ? .fern : w > 0.68 ? .herbs : .heath }
+                    else if w > 0.93, alt < 1500 { strip = .herbs }
+                    else { strip = w < 0.68 ? .grass : .grass2 }
+                    let t = trees.tufts[strip.rawValue]
+                    let size = (0.60 + 0.44 * r.unit()) * (1 - 0.38 * smoothstepF(1400, 2300, alt)) * (0.55 + 0.45 * smoothstepF(0.4, 2.4, d))
+                    let wide = t.size.x * size * 0.5, tall = t.size.y * size * (0.85 + 0.3 * r.unit())
+                    // Of the ground's own green where it grows, or it would stand out from the meadow behind; green over gravel as well.
+                    let mean = simd_dot(t.colour, SIMD3(0.2126, 0.7152, 0.0722)), light = min(max(min(lum * 1.10, 0.115) / mean, 0.50), 1.10)
+                    let own = simd_clamp(q.colour / max(lum, 0.02) / (t.colour / mean), SIMD3(0.7, 0.9, 0.7), SIMD3(1.08, 1.12, 1.5)), share: Float = strip == .grass || strip == .grass2 ? 0.88 : 0.45
+                    let hue = (SIMD3(repeating: 1) + (own - 1) * share) * (1 + (light - 1) * share) * (0.86 + 0.28 * r.unit())
+                    // Its foot follows the slope; on a bank it grows in tiers, level, and leans out from it.
+                    let c = road.station(s), h = 0.45 as Float
+                    func rise(_ along: Float, _ out: Float) -> Float { place(s + along, d + out).map { min(max($0.p.y - q.p.y, -0.7), 0.7) } ?? 0 }
+                    let g = c.ahead * ((rise(h, 0) - rise(-h, 0)) / (2 * h)) + c.right * (sg * (rise(0, h) - rise(0, -h)) / (2 * h)), steep = smoothstepF(0.2, 0.7, simd_length(g))
+                    let a = steep > 0 ? atan2f(g.x, -g.z) + (turn - .pi / 2) * (1 - 0.8 * steep) : turn, x = SIMD3<Float>(cos(a), 0, sin(a)) * wide
+                    let foot = q.p - origin - SIMD3(0, 0.03 + 0.10 * tall, 0), id = SIMD2(foot.x, foot.z), look = SIMD2<Float>(1, tall)
+                    let y = simd_normalize(SIMD3(-g.x * 0.5 * steep, 1, -g.z * 0.5 * steep)) * tall
+                    let left = foot - x - SIMD3(0, simd_dot(g, x), 0), right = foot + x + SIMD3(0, simd_dot(g, x), 0)
+                    let flip = r.unit() < 0.5, u0 = flip ? t.place.z : t.place.x, u1 = flip ? t.place.x : t.place.z
+                    m.quad(m.put(left, hue, SIMD2(u0, t.place.w), SIMD2(0.42, 0), id, look), m.put(right, hue, SIMD2(u1, t.place.w), SIMD2(0.42, 0), id, look),
+                           m.put(right + y, hue, SIMD2(u1, t.place.y), SIMD2(1, 1), id, look), m.put(left + y, hue, SIMD2(u0, t.place.y), SIMD2(1, 1), id, look))
                 }
             }
             // Boulders, more and larger where the ground is bare.

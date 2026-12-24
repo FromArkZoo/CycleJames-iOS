@@ -1,4 +1,5 @@
 import Metal
+import SceneKit
 import simd
 import XCTest
 @testable import CycleJames
@@ -165,7 +166,7 @@ final class AlpsTests: XCTestCase {
         let device = try XCTUnwrap(MTLCreateSystemDefaultDevice()), size = 1024
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 4, height: 4, mipmapped: false)
         let blank = try XCTUnwrap(device.makeTexture(descriptor: d))
-        let sun = try XCTUnwrap(AlpsSunMap(device: device, size: size, foliage: blank, impostor: blank, alpha: (0.2, 0.2), handOver: (36, 120, 46)))
+        let sun = try XCTUnwrap(AlpsSunMap(device: device, size: size, leaves: blank, far: blank, handOver: (26, 78, 46)))
         let at = SIMD3<Float>(500, 1400, -300)
         var mesh = AlpsMesh.built()
         mesh.box(SIMD3(0, 10, 0), SIMD3(9, 0, 0), SIMD3(0, 0.5, 0), SIMD3(0, 0, 9), .stone, .one, bottom: true)
@@ -260,6 +261,50 @@ final class AlpsTests: XCTestCase {
         XCTAssertGreaterThan(joined, 300)
     }
 
+    /// The mountains the road sees: each square's triangles cover it once and all face up, from afar and near by; wherever the
+    /// road's own tiles give way to them there are some; and nothing larger is drawn in their place.
+    func test_mountainsAreWhole() throws {
+        let w = try world()
+        let range = try AlpsRange(url: w.dir.appendingPathComponent(w.alps.range.file))
+        XCTAssertGreaterThan(range.squares.count, 120)
+        for t in w.land.tiles { XCTAssertTrue(range.has(.init(level: 0, i: t.i, j: t.j)), "\(t)") }
+        func check(_ q: AlpsGround.Square, fine: Bool) throws {
+            let m = try XCTUnwrap(range.mesh(q, fine: fine), "\(q)").mesh
+            func at(_ i: Int) -> SIMD3<Float> { let o = Int(m.i[i]) * m.stride; return SIMD3(m.v[o], m.v[o + 1], m.v[o + 2]) }
+            XCTAssertTrue(m.v.allSatisfy(\.isFinite))
+            var area = 0.0, least = Float.greatestFiniteMagnitude
+            for k in stride(from: 0, to: m.i.count, by: 3) {
+                let a = at(k), up = simd_cross(at(k + 1) - a, at(k + 2) - a).y / 2
+                area += Double(up); least = min(least, up)
+            }
+            // (A skirt's triangles stand upright: they have none.)
+            XCTAssertGreaterThan(least, -0.01, "\(q)")
+            XCTAssertEqual(area, Double(q.size) * Double(q.size), accuracy: 1, "\(q)")
+            for o in stride(from: 0, to: m.v.count, by: m.stride) where !(0...1).contains(m.v[o + 6]) || !(0...1).contains(m.v[o + 7]) {
+                return XCTFail("\(q): a point outside its picture")
+            }
+        }
+        for q in range.squares.sorted(by: { ($0.i, $0.j) < ($1.i, $1.j) }) { try check(q, fine: true) }
+        for q in range.squares.prefix(5).flatMap(\.children) { try check(q, fine: true); try check(q, fine: false) }
+        let sky = try AlpsSkyView(url: w.dir.appendingPathComponent(w.alps.sky), cover: w.dir.appendingPathComponent(w.alps.cover), header: w.bundle.course.terrain.near)
+        let ground = try AlpsGround(bundle: w.bundle, land: w.land, sky: sky, range: range)
+        for s in stride(from: 0.0, to: w.bundle.route.length, by: 2500) {
+            let p = w.bundle.route.planar(at: s)
+            XCTAssertFalse(ground.select(Float(p.x), Float(-p.y), split: 0.75).contains { $0.level == 2 && range.has($0) }, "at \(s)")
+        }
+        // Snow by the pass and none by the river; trees below Trafoi and none at the top.
+        let top = w.bundle.route.planar(at: w.bundle.climb.endS - 300), low = w.bundle.route.planar(at: w.bundle.climb.startS + 8000)
+        func most(_ p: SIMD2<Double>, _ f: (Float, Float) -> Float) -> Float {
+            var m: Float = 0
+            for dx in stride(from: Float(-150), to: 150, by: 30) {
+                for dz in stride(from: Float(-150), to: 150, by: 30) { m = max(m, f(Float(p.x) + dx, dz - Float(p.y))) }
+            }
+            return m
+        }
+        XCTAssertGreaterThan(most(top, sky.snow), 0.7); XCTAssertLessThan(most(low, sky.snow), 0.5)
+        XCTAssertGreaterThan(most(low, sky.trees), 0.8); XCTAssertEqual(most(top, sky.trees), 0)
+    }
+
     /// The camera keeps clear of the ground as surveyed. The near raster has the forest on it: read there, the roadside, moto
     /// and orbit shots would be lifted over trees that are only looked through.
     func test_cameraKnowsTheGroundFromTheForest() throws {
@@ -281,23 +326,107 @@ final class AlpsTests: XCTestCase {
         let w = try world()
         let map = try AlpsForestMap(url: w.dir.appendingPathComponent(w.alps.trees)), houses = try AlpsHouses(url: w.dir.appendingPathComponent(w.alps.buildings))
         let kinds = try XCTUnwrap(AlpsTrees(textures: WorldTextures(limit: 512)))
-        XCTAssertEqual(kinds.kinds.count, 13)
-        var trees = 0
+        XCTAssertEqual(kinds.kinds.count, 17)
+        // (Every tree: a sample in the tiles' order, which changes from run to run, met the two worst only now and then.)
+        var trees = 0, strangers = 0, outside = 0, off = 0, worst: Float = 0
         for t in w.land.tiles {
             for tree in map.trees(t) {
                 trees += 1
-                if trees % 97 == 0 {
-                    XCTAssertNotNil(kinds.kind(tree))
-                    XCTAssertTrue((0...AlpsTile.size + 1).contains(tree.x) && (0...AlpsTile.size + 1).contains(tree.z))
-                    if let h = w.land.height(t.x0 + tree.x, t.z0 + tree.z) { XCTAssertEqual(tree.y, h, accuracy: 3, "\(t)") }
+                if kinds.kind(tree) == nil { strangers += 1 }
+                if !(0...AlpsTile.size + 1).contains(tree.x) || !(0...AlpsTile.size + 1).contains(tree.z) { outside += 1 }
+                if let h = w.land.height(t.x0 + tree.x, t.z0 + tree.z) {
+                    worst = max(worst, abs(tree.y - h))
+                    if abs(tree.y - h) > 1 { off += 1 }
                 }
             }
         }
+        XCTAssertEqual(strangers, 0)
+        XCTAssertEqual(outside, 0)
+        // The land drawn is smoother than the survey the trees stand on: on the steepest ground a few are off by more than a metre.
+        XCTAssertLessThan(off, trees / 1000)
+        XCTAssertLessThan(worst, 5)
         XCTAssertGreaterThan(trees, 390_000)
         XCTAssertGreaterThan(houses.tiles.count, 80)
+        for t in houses.tiles { XCTAssertNotNil(houses.mesh(t, .shell), "\(t)") }
+    }
+
+    /// What stelvio_houses.py writes is what `AlpsHouses` reads: every part of every house is whole, of a kind the shader knows and
+    /// no larger than a house; the joinery is all in the squares it is asked for by; and nothing of it stands in the road.
+    func test_housesAreWholeAndClearOfTheRoad() throws {
+        let w = try world(), houses = try AlpsHouses(url: w.dir.appendingPathComponent(w.alps.buildings))
+        let photos = try XCTUnwrap(AlpsPhotos(dir: w.dir.appendingPathComponent(w.alps.photoDir), gutter: w.alps.photoGutterPx))
+        let road = AlpsRoad(bundle: w.bundle, corridor: try AlpsCorridor(url: w.dir.appendingPathComponent(w.alps.corridor)), land: w.land, photos: photos,
+                            sky: try AlpsSkyView(url: w.dir.appendingPathComponent(w.alps.sky), header: w.bundle.course.terrain.near))
+        // Which metres of the road are near, by squares of two metres.
+        var beside: [SIMD2<Int32>: [Int]] = [:]
+        for s in 0..<road.count {
+            let p = road.station(Float(s)).p, x = Int32(floor(p.x / 2)), z = Int32(floor(p.z / 2))
+            for dx in -1...1 as ClosedRange<Int32> { for dz in -1...1 as ClosedRange<Int32> { beside[SIMD2(x + dx, z + dz), default: []].append(s) } }
+        }
+        var close = 0, inRoad: [String] = []
         for t in houses.tiles {
-            let m = try XCTUnwrap(houses.mesh(t), "\(t)").mesh
-            XCTAssertTrue(m.v.allSatisfy(\.isFinite)); XCTAssertTrue(m.i.allSatisfy { Int($0) < m.count })
+            let cells = try XCTUnwrap(houses.cells[t])
+            XCTAssertFalse(cells.isEmpty)
+            let joinery = cells.compactMap { houses.mesh(t, .close, cell: $0) }
+            close += joinery.count
+            for (k, part) in ([houses.mesh(t, .shell), houses.mesh(t, .afar)].compactMap { $0 } + joinery).enumerated() {
+                let m = part.mesh
+                XCTAssertTrue(m.i.allSatisfy { Int($0) < m.count })
+                for v in 0..<m.count {
+                    let o = v * m.stride, n = SIMD3(m.v[o + 3], m.v[o + 4], m.v[o + 5]), p = SIMD3(m.v[o] + t.x0, m.v[o + 1] + part.base, m.v[o + 2] + t.z0)
+                    let kind = AlpsHouses.Kind(rawValue: Int(m.v[o + 8]) & 31)
+                    guard abs(simd_length(n) - 1) < 0.01, kind != nil, m.v[o] > -90, m.v[o] < AlpsTile.size + 90, m.v[o + 2] > -90, m.v[o + 2] < AlpsTile.size + 90 else {
+                        return XCTFail("tile \(t), part \(k), point \(v): \(p), facing \(n), \(String(describing: kind))")
+                    }
+                    for s in beside[SIMD2(Int32(floor(p.x / 2)), Int32(floor(p.z / 2)))] ?? [] {
+                        let c = road.station(Float(s)), d = p - c.p
+                        if abs(simd_dot(d, c.right)) < c.half - 0.1, abs(simd_dot(d, c.ahead)) < 0.6, d.y > -1, d.y < 4.2 { inRoad.append("s \(s): \(d)") }
+                    }
+                }
+            }
+        }
+        XCTAssertGreaterThan(close, 60)
+        XCTAssertTrue(inRoad.isEmpty, "\(inRoad.count): \(inRoad.prefix(5))")
+    }
+
+    /// A part built on another thread keeps the material the render thread puts on it (a fader, for as long as it comes in).
+    /// Without `delivered` its first one arrives afterwards and takes its place, and nothing fades.
+    func test_partsKeepTheMaterialPutOnThem() throws {
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+        func plain(_ white: CGFloat) -> SCNMaterial {
+            let m = SCNMaterial()
+            m.lightingModel = .constant
+            m.diffuse.contents = UIColor(white: white, alpha: 1)
+            return m
+        }
+        let scene = SCNScene(), eye = SCNNode(), renderer = SCNRenderer(device: device, options: nil)
+        eye.camera = SCNCamera()
+        eye.camera?.usesOrthographicProjection = true
+        eye.position.z = 3
+        scene.rootNode.addChildNode(eye)
+        renderer.scene = scene; renderer.pointOfView = eye
+        for _ in 0..<3 {
+            let built = expectation(description: "built")
+            nonisolated(unsafe) var part = SCNNode()
+            DispatchQueue.global().async {
+                part = AlpsStreamer.delivered {
+                    let g = SCNPlane(width: 4, height: 4)
+                    g.materials = [plain(1)]
+                    return SCNNode(geometry: g)
+                }
+                built.fulfill()
+            }
+            wait(for: [built], timeout: 5)
+            scene.rootNode.addChildNode(part)
+            part.geometry?.firstMaterial = plain(0)
+            _ = renderer.snapshot(atTime: 0, with: CGSize(width: 8, height: 8), antialiasingMode: .none)
+            let image = try XCTUnwrap(renderer.snapshot(atTime: 0, with: CGSize(width: 8, height: 8), antialiasingMode: .none).cgImage)
+            var px = [UInt8](repeating: 9, count: 4)
+            let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+            let g = try XCTUnwrap(CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            g.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            XCTAssertLessThan(px[0], 20, "the material it was built with is back")
+            part.removeFromParentNode()
         }
     }
 

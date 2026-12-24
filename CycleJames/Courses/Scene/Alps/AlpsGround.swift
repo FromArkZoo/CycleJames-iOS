@@ -2,7 +2,7 @@ import SceneKit
 import simd
 
 /// Terrain meshes: the road's own tiles from the 2.5 m land, the rest from the course's rasters in squares that grow with
-/// distance (320, 1280 and 5120 m, 32 cells a side).
+/// distance (320, 1280 and 5120 m, 32 cells a side) or, wherever the road sees them, from `AlpsRange`.
 final class AlpsGround: @unchecked Sendable {
     struct Square: Hashable, Sendable {
         /// 0: 320 m, 1: 1280 m, 2: 5120 m.
@@ -27,11 +27,12 @@ final class AlpsGround: @unchecked Sendable {
     private let near, far, horizon: HeightRaster
     let roots: [Square]
     private let road: AlpsRoad?
+    let range: AlpsRange?
 
     /// `road`: the land stops where its verges begin.
-    init(bundle: CourseBundle, land: AlpsLand, sky: AlpsSkyView, road: AlpsRoad? = nil) throws {
+    init(bundle: CourseBundle, land: AlpsLand, sky: AlpsSkyView, road: AlpsRoad? = nil, range: AlpsRange? = nil) throws {
         guard let far = bundle.terrainFar, let h = bundle.course.terrain.horizon else { throw CourseDataError.missingFile("terrain_horizon.u16") }
-        self.land = land; self.sky = sky; self.road = road
+        self.land = land; self.sky = sky; self.road = road; self.range = range
         near = bundle.terrainNear; self.far = far
         horizon = try HeightRaster.load(from: bundle.directory.appendingPathComponent(h.file), header: h)
         let s = Double(AlpsTile.size) * 16
@@ -59,11 +60,12 @@ final class AlpsGround: @unchecked Sendable {
     }
 
     /// The squares to draw from a point: each split while nearer than `split` of its widths (the largest, a quarter more: they
-    /// draw the skyline).
+    /// draw the skyline). None that large where the mountains have their own meshes.
     func select(_ x: Float, _ z: Float, split: Float) -> [Square] {
         var out: [Square] = []
         func visit(_ q: Square) {
-            if q.level > 0, q.distance(x, z) < q.size * split * (q.level == 2 ? 1.25 : 1) { q.children.forEach(visit) } else { out.append(q) }
+            let far = q.level == 2 && range?.has(q) == true
+            if q.level > 0, far || q.distance(x, z) < q.size * split * (q.level == 2 ? 1.25 : 1) { q.children.forEach(visit) } else { out.append(q) }
         }
         roots.forEach(visit)
         return out
@@ -111,7 +113,8 @@ final class AlpsGround: @unchecked Sendable {
                 let k = (r + 1) * w + c + 1
                 let nx = t[k - 1] - t[k + 1], nz = t[k - w] - t[k + w]
                 let x = Float(c) * cell, z = Float(r) * cell
-                m.put(SIMD3(x, d[k] - base, z), simd_normalize(SIMD3(nx, 2 * cell, nz)), SIMD2(sky.at(q.x0 + x, q.z0 + z), 0))
+                m.put(SIMD3(x, d[k] - base, z), simd_normalize(SIMD3(nx, 2 * cell, nz)), SIMD2(sky.at(q.x0 + x, q.z0 + z), sky.snow(q.x0 + x, q.z0 + z)),
+                      SIMD2(sky.trees(q.x0 + x, q.z0 + z), 0))
             }
         }
         let s = UInt32(n + 1)
@@ -155,8 +158,8 @@ final class AlpsGround: @unchecked Sendable {
             for (k, at) in edge.enumerated() {
                 let id = UInt32(at.r) * s + UInt32(at.c), clear = gaps.isEmpty || gaps[(at.r + 1) * w + at.c + 1] >= 1
                 let o = Int(id) * m.stride
-                let p = SIMD3(m.v[o], m.v[o + 1] - drop, m.v[o + 2]), nn = SIMD3(m.v[o + 3], m.v[o + 4], m.v[o + 5]), a = SIMD2(m.v[o + 6], Float(0))
-                let b = m.put(p, nn, a)
+                let p = SIMD3(m.v[o], m.v[o + 1] - drop, m.v[o + 2]), nn = SIMD3(m.v[o + 3], m.v[o + 4], m.v[o + 5]), a = SIMD2(m.v[o + 6], m.v[o + 7])
+                let b = m.put(p, nn, a, SIMD2(m.v[o + 8], 0))
                 if k > 0, clear, open { m.quad(id, b, low, top) }
                 top = id; low = b; open = clear
             }
@@ -168,13 +171,14 @@ final class AlpsGround: @unchecked Sendable {
     /// the road's wall on a steep cut, and miss the narrow slots between two legs of the road.) `top`: its corners' true heights.
     private func stitch(_ m: inout AlpsMesh, _ q: Square, _ base: Float, _ road: AlpsRoad, _ ids: [UInt32], _ top: [Float]) {
         let n = 3
-        struct Point { var p: SIMD3<Float>, n: SIMD3<Float>, sky: Float, gap: Float }
+        /// `lies`: sky, snow and trees.
+        struct Point { var p: SIMD3<Float>, n: SIMD3<Float>, lies: SIMD3<Float>, gap: Float }
         let corners = (0..<3).map { k in
             let o = Int(ids[k]) * m.stride
-            return Point(p: SIMD3(m.v[o], top[k], m.v[o + 2]), n: SIMD3(m.v[o + 3], m.v[o + 4], m.v[o + 5]), sky: m.v[o + 6], gap: 1)
+            return Point(p: SIMD3(m.v[o], top[k], m.v[o + 2]), n: SIMD3(m.v[o + 3], m.v[o + 4], m.v[o + 5]), lies: SIMD3(m.v[o + 6], m.v[o + 7], m.v[o + 8]), gap: 1)
         }
         func between(_ a: Point, _ b: Point, _ t: Float) -> Point {
-            Point(p: a.p + (b.p - a.p) * t, n: a.n + (b.n - a.n) * t, sky: a.sky + (b.sky - a.sky) * t, gap: 1)
+            Point(p: a.p + (b.p - a.p) * t, n: a.n + (b.n - a.n) * t, lies: a.lies + (b.lies - a.lies) * t, gap: 1)
         }
         /// The point on the land there, or nearer the verge at the verge's own height.
         func settled(_ a: Point) -> Point {
@@ -190,7 +194,7 @@ final class AlpsGround: @unchecked Sendable {
             let t = Float(r) / Float(n), a = between(corners[0], corners[1], t), b = between(corners[0], corners[2], t)
             grid.append((0...r).map { settled(r == 0 ? corners[0] : between(a, b, Float($0) / Float(r))) })
         }
-        func put(_ a: Point) -> UInt32 { m.put(a.p - SIMD3(0, base, 0), simd_normalize(a.n), SIMD2(a.sky, 0)) }
+        func put(_ a: Point) -> UInt32 { m.put(a.p - SIMD3(0, base, 0), simd_normalize(a.n), SIMD2(a.lies.x, a.lies.y), SIMD2(a.lies.z, 0)) }
         func cut(_ c: [Point]) {
             if c.allSatisfy({ $0.gap < 0 }) { return }
             var ring: [UInt32] = []

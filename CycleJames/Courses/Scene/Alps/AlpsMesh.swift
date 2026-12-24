@@ -141,12 +141,15 @@ final class AlpsMaterials {
     /// Copied on the streamer's threads, so never touched once made: the photo tiles' ground, and the twins that come and go.
     private let ground: SCNMaterial
     private let faders: [Stuff: SCNMaterial]
-    enum Stuff: CaseIterable { case photo, wide, verge, road, built }
-    /// The wide pictures' ground (beyond the road's own photo tiles), and the verges', which carry their colour.
+    enum Stuff: CaseIterable { case photo, wide, range, verge, road, built, house }
+    /// The mountains the road sees, beyond its own photo tiles; the wide picture's ground, for the rest; and the verges', which
+    /// carry their colour.
+    let range: SCNMaterial
     let wideGround: SCNMaterial
     let verge: SCNMaterial
     let road: SCNMaterial
     let built: SCNMaterial
+    let houses: AlpsHouseLooks
     let sky: SCNMaterial
     let flakes: SCNMaterial
     let treesNear, treesMid, treesFar, grass: SCNMaterial
@@ -172,25 +175,29 @@ final class AlpsMaterials {
     }
 
     /// Fails when a texture won't load (the app went to the background, or a file is missing).
-    init?(bundle: CourseBundle, alps: AlpsFile, config: WorldConfig, textures: WorldTextures, signs signImage: UIImage) {
+    init?(bundle: CourseBundle, alps: AlpsFile, config: WorldConfig, textures: WorldTextures, signs signImage: UIImage, inns: [String]) {
         guard let device = MTLCreateSystemDefaultDevice() else { return nil }
         self.device = device
         self.textures = textures
         let skip = config.quality == .battery ? 1 : 0
         let cap = config.quality == .battery ? 512 : 1024
-        guard let grass = textures.metal("cj_alps_grass", srgb: false, cap: cap), let rock = textures.metal("cj_alps_rock", srgb: false, cap: cap),
+        guard let rock = textures.metal("cj_alps_rock", srgb: false, cap: cap),
               let gravel = textures.metal("cj_alps_gravel", srgb: false, cap: cap), let wall = textures.metal("cj_alps_wall", srgb: false, cap: cap * 2), let snow = textures.metal("cj_alps_snow", srgb: false),
-              let wallColour = textures.metal("cj_alps_wall_colour", srgb: true), let coats = Self.coats(textures, device: device, skip: skip),
+              let wallColour = textures.metal("cj_alps_wall_colour", srgb: true), let coats = Self.layers(["grass", "meadow", "rock", "gravel", "outcrop", "floor"].map { "cj_alps_\($0)_colour" }, srgb: true, textures, device: device, skip: skip),
+              let grains = Self.layers(["cj_alps_grass", "cj_alps_gravel", "cj_alps_cliff"], srgb: false, textures, device: device, skip: skip),
+              let fields = Self.layers(["cj_alps_snow", "cj_alps_outcrop", "cj_alps_wood"], srgb: false, textures, device: device, skip: 0),
               let tar = textures.metal("cj_alps_tar", srgb: false, cap: cap), let tarWear = textures.metal("cj_alps_tar_wear", srgb: false),
-              let foliage = textures.metal("cj_alps_foliage", srgb: true, cap: 2048), let far = textures.metal("cj_alps_impostor", srgb: true, cap: 2048),
+              let leaves = Self.packed("cj_alps_plants", srgb: true, device: device, skip: skip), let leafData = Self.packed("cj_alps_plants_data", srgb: false, device: device, skip: skip),
+              let far = Self.packed("cj_alps_far", srgb: true, device: device, skip: skip), let farData = Self.packed("cj_alps_far_data", srgb: false, device: device, skip: skip),
               let cube = textures.hdrCube("cj_sky_alp"),
-              let midPhoto = AlpsPhotos.wide(bundle.directory.appendingPathComponent(alps.photoMid.file), device: device, skip: skip),
+              let look = AlpsRange.texture(bundle.directory.appendingPathComponent(alps.range.look), device: device, skip: skip),
+              let lie = AlpsRange.texture(bundle.directory.appendingPathComponent(alps.range.lie), device: device, skip: skip),
+              let light = AlpsRange.texture(bundle.directory.appendingPathComponent(alps.range.light), device: device, skip: skip),
               let farPhoto = AlpsPhotos.wide(bundle.directory.appendingPathComponent(alps.photoFar.file), device: device, skip: skip) else { return nil }
-        guard let noise = Self.noise(device), let high = bundle.terrainFar, let reliefMid = AlpsRelief.map(bundle.terrainNear, device: device),
-              let reliefFar = AlpsRelief.map(high, device: device) else { return nil }
+        guard let noise = Self.noise(device), let high = bundle.terrainFar, let relief = AlpsRelief.map(high, device: device) else { return nil }
         let r = AlpsReach(config)
-        guard let sun = AlpsSunMap(device: device, size: config.quality == .high ? 2048 : config.quality == .balanced ? 1536 : 1024, foliage: foliage, impostor: far,
-                                   alpha: (0.2, 0.16), handOver: (r.near, r.mid, r.grass)) else { return nil }
+        guard let sun = AlpsSunMap(device: device, size: config.quality == .high ? 2048 : config.quality == .balanced ? 1536 : 1024, leaves: leaves, far: far,
+                                   handOver: (r.near, r.mid, r.grass)) else { return nil }
         self.sun = sun
         let P = Self.property
 
@@ -201,16 +208,18 @@ final class AlpsMaterials {
         func makeGround(_ mode: Double) -> SCNMaterial {
             let m = Self.pbr()
             m.shaderModifiers = AlpsShaders.lit([.geometry: AlpsShaders.groundGeometry, .surface: AlpsShaders.groundSurface(wide: mode == 0), .fragment: AlpsShaders.fragment])
-            for (k, t) in [("noiseTex", noise), ("photoTex", midPhoto), mode == 0 ? ("farTex", farPhoto) : ("coatTex", coats), ("rockTex", rock), ("snowTex", snow),
-                           // (The wide ground is never near enough for blades and pebbles: it has the mountains' relief there.)
-                           ("grassTex", mode == 0 ? reliefMid : grass), ("gravelTex", mode == 0 ? reliefFar : gravel)] { m.setValue(P(t), forKey: k) }
-            m.setValue(uv(alps.photoFar), forKey: "farUV")
-            m.setValue(uv(alps.photoMid), forKey: "photoUV")
+            // (The wide ground is never near enough for blades and pebbles: it has the land's relief instead.)
+            for (k, t) in [("noiseTex", noise), ("photoTex", farPhoto), ("rockTex", rock)]
+                + (mode == 0 ? [("reliefTex", relief), ("snowTex", snow)] : [("coatTex", coats), ("grainTex", grains), ("fieldTex", fields)]) { m.setValue(P(t), forKey: k) }
+            m.setValue(uv(alps.photoFar), forKey: "photoUV")
             m.setValue(NSNumber(value: mode), forKey: "photoMode")
             m.setValue(NSNumber(value: config.quality == .battery ? 45.0 : config.quality == .balanced ? 90.0 : 150.0), forKey: "detailReach")
             return m
         }
         ground = makeGround(1); wideGround = makeGround(0); verge = makeGround(-1)
+        range = Self.pbr()
+        range.shaderModifiers = AlpsShaders.lit([.geometry: AlpsShaders.rangeGeometry, .surface: AlpsShaders.rangeSurface, .fragment: AlpsShaders.fragment])
+        for (k, t) in [("noiseTex", noise), ("lookTex", look), ("lieTex", lie), ("lightTex", light), ("grainTex", grains), ("coatTex", coats), ("fieldTex", fields)] { range.setValue(P(t), forKey: k) }
         // Inside a hairpin the strips run past the bend's centre and turn over.
         verge.isDoubleSided = true
 
@@ -222,6 +231,10 @@ final class AlpsMaterials {
         built.isDoubleSided = false
         built.shaderModifiers = AlpsShaders.lit([.geometry: AlpsShaders.builtGeometry, .surface: AlpsShaders.builtSurface, .fragment: AlpsShaders.fragment])
         for (k, t) in [("noiseTex", noise), ("rockTex", rock), ("gravelTex", gravel), ("wallTex", wall), ("wallColour", wallColour), ("coatTex", coats)] { built.setValue(P(t), forKey: k) }
+
+        guard let houses = AlpsHouseLooks(names: inns, textures: textures, device: device, make: Self.pbr, shared: [("noiseTex", noise), ("wallTex", wall), ("wallColour", wallColour), ("skyCube", cube)],
+                                          reach: (r.joinery, r.trim), skip: skip) else { return nil }
+        self.houses = houses
 
         sky = SCNMaterial()
         sky.lightingModel = .constant
@@ -242,20 +255,21 @@ final class AlpsMaterials {
         flakes.setValue(NSNumber(value: 17.0), forKey: "boxM")
 
         /// `kind`: 0 whole trees, 1 their pictures, 2 grass. `band`: half the metres over which one version gives way to the next.
-        func plant(_ t: MTLTexture, kind: Double, near: Double, far: Double, bands: (near: Double, far: Double), sway: Double, gain: Double, glow: Double) -> SCNMaterial {
+        func plant(_ t: (MTLTexture, MTLTexture), kind: Double, near: Double, far: Double, bands: (near: Double, far: Double), sway: Double, glow: Double, relief: Double) -> SCNMaterial {
             let m = Self.pbr()
             m.isDoubleSided = true
-            m.shaderModifiers = AlpsShaders.lit([.geometry: AlpsShaders.plantGeometry, .surface: AlpsShaders.plantSurface, .fragment: AlpsShaders.fragment], light: AlpsShaders.leafLight)
-            m.setValue(P(t), forKey: "leafTex")
-            for (k, v) in [("leafPx", Double(t.width)), ("reachNear", near), ("reachFar", far), ("swayBy", sway), ("alphaGain", gain), ("glow", glow),
+            m.shaderModifiers = AlpsShaders.lit([.geometry: AlpsShaders.plantGeometry, .surface: AlpsShaders.plantSurface(far: kind == 1), .fragment: AlpsShaders.fragment], light: AlpsShaders.leafLight)
+            m.setValue(P(t.0), forKey: "leafTex")
+            m.setValue(P(t.1), forKey: "leafData")
+            for (k, v) in [("reachNear", near), ("reachFar", far), ("swayBy", sway), ("glow", glow), ("relief", relief),
                            ("kind", kind), ("bandNear", bands.near), ("bandFar", bands.far)] { m.setValue(NSNumber(value: v), forKey: k) }
             return m
         }
         let near = Double(r.near), mid = Double(r.mid)
-        treesNear = plant(foliage, kind: 0, near: -1, far: near, bands: (0, near * 0.12), sway: 0.05, gain: 0.16, glow: 1)
-        treesMid = plant(foliage, kind: 0, near: near, far: mid, bands: (near * 0.12, mid * 0.09), sway: 0.05, gain: 0.20, glow: 1)
-        treesFar = plant(far, kind: 1, near: mid, far: Double(r.trees), bands: (mid * 0.09, 0), sway: 0, gain: 0.16, glow: 0.7)
-        self.grass = plant(foliage, kind: 2, near: -1, far: Double(r.grass), bands: (0, 0), sway: 0.05, gain: 0.14, glow: 0.9)
+        treesNear = plant((leaves, leafData), kind: 0, near: -1, far: near, bands: (0, near * 0.07), sway: 0.05, glow: 0.9, relief: 0.9)
+        treesMid = plant((leaves, leafData), kind: 0, near: near, far: mid, bands: (near * 0.07, mid * 0.06), sway: 0.05, glow: 0.9, relief: 0.9)
+        treesFar = plant((far, farData), kind: 1, near: mid, far: Double(r.trees), bands: (mid * 0.06, 0), sway: 0, glow: 0.6, relief: 0)
+        self.grass = plant((leaves, leafData), kind: 2, near: -1, far: Double(r.grass), bands: (0, 0), sway: 0.05, glow: 0.5, relief: 0.6)
 
         signs = Self.pbr()
         signs.diffuse.contents = signImage
@@ -263,7 +277,7 @@ final class AlpsMaterials {
         signs.diffuse.maxAnisotropy = 8
         signs.roughness.contents = 0.45
         signs.shaderModifiers = AlpsShaders.lit([.surface: AlpsShaders.plainSurface, .fragment: AlpsShaders.fragment])
-        for m in [ground, wideGround, verge, road, built, signs, treesNear, treesMid, treesFar, self.grass] { sun.bind(m) }
+        for m in [ground, wideGround, verge, road, built, signs, treesNear, treesMid, treesFar, self.grass] + houses.all { sun.bind(m) }
         // (A material that may drop a point costs the hidden-surface work of the whole mesh: only while parts change over.)
         func twin(_ m: SCNMaterial) -> SCNMaterial {
             let c = m.copy() as! SCNMaterial
@@ -272,7 +286,7 @@ final class AlpsMaterials {
             c.setValue(NSNumber(value: Float(1)), forKey: "fadeTo")
             return c
         }
-        faders = [.photo: twin(ground), .wide: twin(wideGround), .verge: twin(verge), .road: twin(road), .built: twin(built)]
+        faders = [.photo: twin(ground), .wide: twin(wideGround), .range: twin(range), .verge: twin(verge), .road: twin(road), .built: twin(built), .house: twin(houses.shell)]
     }
 
     /// A twin of its own for a part that will come and go. Any thread.
@@ -282,13 +296,35 @@ final class AlpsMaterials {
         return c
     }
 
-    /// The colours of the scanned ground, a layer each in `AlpsShaders.coatLib`'s order.
-    private static func coats(_ textures: WorldTextures, device: MTLDevice, skip: Int) -> MTLTexture? {
-        let names = ["grass", "meadow", "rock", "gravel"].map { "cj_alps_\($0)_colour" }
+    /// `*.astcz`: "CJAZ", u32 width, height, levels, then ASTC 4 x 4 blocks level after level, raw deflate (cards.py, `sheet`).
+    static func packed(_ name: String, srgb: Bool, device: MTLDevice, skip: Int) -> MTLTexture? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "astcz") ?? Bundle.main.url(forResource: name, withExtension: "astcz", subdirectory: "CourseTextures"),
+              var r = try? AlpsReader(url, magic: "CJAZ") else { return nil }
+        let w = Int(r.read(UInt32.self)), h = Int(r.read(UInt32.self)), levels = Int(r.read(UInt32.self))
+        guard levels > skip, min(w, h) >> (levels - 1) >= 4 else { return nil }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: srgb ? .astc_4x4_srgb : .astc_4x4_ldr, width: w >> skip, height: h >> skip, mipmapped: false)
+        d.mipmapLevelCount = levels - skip
+        d.usage = .shaderRead
+        d.storageMode = .shared
+        let blocks = AlpsReader.inflate(r.data.subdata(in: r.at..<r.data.count))
+        guard blocks.count == (0..<levels).reduce(0, { $0 + (w >> $1) * (h >> $1) }), let tex = device.makeTexture(descriptor: d) else { return nil }
+        blocks.withUnsafeBytes { p in
+            var at = 0
+            for l in 0..<levels {
+                let lw = w >> l, lh = h >> l
+                if l >= skip { tex.replace(region: MTLRegionMake2D(0, 0, lw, lh), mipmapLevel: l - skip, withBytes: p.baseAddress! + at, bytesPerRow: lw * 4) }
+                at += lw * lh
+            }
+        }
+        return tex
+    }
+
+    /// Textures of one size as the layers of one: a material takes no more than eight. (`AlpsShaders.coatLib` has their order.)
+    private static func layers(_ names: [String], srgb: Bool, _ textures: WorldTextures, device: MTLDevice, skip: Int) -> MTLTexture? {
         guard let queue = device.makeCommandQueue(), let cmd = queue.makeCommandBuffer(), let blit = cmd.makeBlitCommandEncoder() else { return nil }
         var out: MTLTexture?
         for (k, name) in names.enumerated() {
-            guard let image = textures.image(name), let one = textures.metal(image: image, srgb: true), one.mipmapLevelCount > skip else { blit.endEncoding(); return nil }
+            guard let one = srgb ? textures.image(name).flatMap({ textures.metal(image: $0, srgb: true) }) : textures.metal(name, srgb: false), one.mipmapLevelCount > skip else { blit.endEncoding(); return nil }
             if out == nil {
                 let d = MTLTextureDescriptor()
                 d.textureType = .type2DArray
@@ -362,8 +398,23 @@ final class AlpsMaterials {
 
     /// The sun's maps have moved. (Not `ground`: it is being copied on other threads, and its copies are told when shown.)
     func placeSun() {
-        for m in [wideGround, verge, road, built, signs] + plants + riders { sun.place(m) }
+        for m in [wideGround, verge, road, built, signs] + houses.all + plants + riders { sun.place(m) }
         for m in live.values { sun.place(m) }
+    }
+
+    /// One of everything SceneKit has to compile for this world, with the channels its meshes have, to be drawn before the ride
+    /// begins. They must be just as they are used later: a material that is double-sided, say, is another program.
+    var samples: [(material: SCNMaterial, channels: Int)] {
+        func channels(_ s: Stuff) -> Int {
+            switch s { case .range, .road: 2; case .photo, .wide, .verge, .built: 3; case .house: 4 }
+        }
+        let twins = Stuff.allCases.map { s in
+            let f = fader(s)
+            // (Lets no point through.)
+            f.setValue(NSNumber(value: Float(2)), forKey: "fadeFrom")
+            return (f, channels(s))
+        }
+        return twins + [(wideGround, 3), (range, 2), (verge, 3), (road, 2), (built, 3), (signs, 1), (flakes, 2)] + (houses.all + plants).map { ($0, 4) }
     }
 
     private var riders: [SCNMaterial] = []
@@ -382,7 +433,7 @@ final class AlpsMaterials {
     }
 
     var plants: [SCNMaterial] { [treesNear, treesMid, treesFar, grass] }
-    var all: [SCNMaterial] { [ground, wideGround, verge, road, built, sky, flakes, signs] + plants }
+    var all: [SCNMaterial] { [ground, wideGround, range, verge, road, built, sky, flakes, signs] + houses.all + plants }
 }
 
 /// How far from the rider each kind of thing is drawn, metres.
@@ -390,6 +441,8 @@ struct AlpsReach {
     let near, mid, trees, grass: Float
     /// Road, walls and terrain in full detail; houses.
     let fine, built: Float
+    /// What hangs on the houses: as real joinery, and at all.
+    let joinery, trim: Float
     /// Grass tufts a square metre at the road's edge, and the most flakes.
     let tufts: Float
     let flakes: Int
@@ -398,9 +451,10 @@ struct AlpsReach {
 
     init(_ c: WorldConfig) {
         switch c.quality {
-        case .high: (near, mid, trees, grass, fine, built, tufts, flakes, split) = (36, 120, 1500, 46, 420, 1600, 7, 16_000, 1.2)
-        case .balanced: (near, mid, trees, grass, fine, built, tufts, flakes, split) = (22, 85, 1100, 32, 300, 1200, 4, 9000, 1.0)
-        case .battery: (near, mid, trees, grass, fine, built, tufts, flakes, split) = (10, 48, 700, 16, 200, 800, 2, 4000, 0.75)
+        case .high: (near, mid, trees, grass, fine, built, tufts, flakes, split) = (26, 78, 1500, 46, 420, 1600, 7, 16_000, 1.2)
+        case .balanced: (near, mid, trees, grass, fine, built, tufts, flakes, split) = (18, 58, 1100, 32, 300, 1200, 4, 9000, 1.0)
+        case .battery: (near, mid, trees, grass, fine, built, tufts, flakes, split) = (9, 34, 700, 16, 200, 800, 2, 4000, 0.75)
         }
+        (joinery, trim) = c.quality == .high ? (120, 600) : c.quality == .balanced ? (80, 450) : (45, 300)
     }
 }

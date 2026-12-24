@@ -442,8 +442,10 @@ def step_photo(log):
 def main(argv):
     steps = {"route": step_route, "land": step_land, "mid": step_mid, "photo": step_photo}
     try:
+        import stelvio_range as G
         import stelvio_scenery as S
         steps.update(S.STEPS)
+        steps.update(G.STEPS)
     except ImportError:
         pass
     OUT.mkdir(parents=True, exist_ok=True)
