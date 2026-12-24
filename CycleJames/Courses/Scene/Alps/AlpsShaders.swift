@@ -689,9 +689,10 @@ enum AlpsShaders {
 
     #pragma arguments
     float riderSky;
+    float riderSheen;
     \(sunArgs)
     #pragma body
-    _surface.ambientOcclusion *= riderSky;
+    \(RiderMaterials.skyBody)
     float3 wp = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
     float3 wn = normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz);
     \(sunSurface(push: "0.03"))

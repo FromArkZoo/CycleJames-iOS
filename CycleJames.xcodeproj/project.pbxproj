@@ -8,11 +8,13 @@
 
 /* Begin PBXBuildFile section */
 		00A5FC20A86296AAD35E0423 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4F4859E3D38DF207CB2764F /* SettingsView.swift */; };
+		01AD76E0462B8402A435A814 /* cj_rider_gear_rough.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3BA4C35411242E38EFD343A6 /* cj_rider_gear_rough.jpg */; };
 		0215DAB2DCA2203E7BD3A74D /* CourseDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AD8802FCFB29672F33CA750 /* CourseDetailView.swift */; };
 		021FB3C9332E6AC6CFA48DBC /* CourseSeriesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 174F3D6695D7B49470AF66BE /* CourseSeriesTests.swift */; };
 		02EBCFAC3216A2C65DCED706 /* IntensityReadoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62ADCB1C9A0612562F0EA65A /* IntensityReadoutTests.swift */; };
 		047F9539A8656D70FB3F8E68 /* Spacing.swift in Sources */ = {isa = PBXBuildFile; fileRef = D93FAB6C59AE25DD9AF852BA /* Spacing.swift */; };
 		04AB148BC5A917AEDF355C13 /* poggio_light.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = 4BCB598EE4F8C33E2EB81D81 /* poggio_light.rgbz */; };
+		04D4604470B9B338BBA7BAB7 /* RiderJacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 757A76D0BEC58EBB17231E82 /* RiderJacket.swift */; };
 		05CD389BABE1E3CCAEC9DBD7 /* FavouritesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81501E582C63A162BDD750B9 /* FavouritesStore.swift */; };
 		08A10B34857E1FA30B54855B /* cj_bark_detail.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = 7B2C590500CED6AD8765CCDA /* cj_bark_detail.rgbz */; };
 		08DFD88C487013BEDF693FA4 /* CameraSweep.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3F0DC515C5E08E5496C231C /* CameraSweep.swift */; };
@@ -36,7 +38,9 @@
 		154747D75975CD0C0288C368 /* cj_alps_wood.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = 98619FF5AB666D7F7CDD4F45 /* cj_alps_wood.rgbz */; };
 		158397418D8359117CC74369 /* cj_house_stucco.jpg in Resources */ = {isa = PBXBuildFile; fileRef = C7CEEAAECF0FAF002E9DB9E0 /* cj_house_stucco.jpg */; };
 		161006D944B40C6A8E4F9846 /* muur_light.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = F170A26C9BF54663317BB5CC /* muur_light.rgbz */; };
+		16102E480322CDDB96BA6353 /* cj_rider_kit_color.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 2EBD6B67FB8002F76E4CA2B7 /* cj_rider_kit_color.jpg */; };
 		167A097840EDE2B20CE1362F /* cj_grime.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = 5A1ED7B98646F24E15977FAF /* cj_grime.rgbz */; };
+		169890ADB61392A0309A8A60 /* cj_rider_bike_color.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3D0E6FF13D5875FA5A8ADA35 /* cj_rider_bike_color.jpg */; };
 		16A6B3B4D30409DEA12821E4 /* BuildingBuilderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19FC797CDFB0F012501F2848 /* BuildingBuilderTests.swift */; };
 		17FF6C2C0D9D84FD8129487B /* CourseStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBCB79DE3C80C688C91B5D26 /* CourseStyle.swift */; };
 		18BBE12004AAE908322E7463 /* CountdownOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = F53FCFAC11CC0FC2EA92458A /* CountdownOverlay.swift */; };
@@ -60,6 +64,8 @@
 		26B0D287E0F0B2B0481FDA92 /* cj_sea_detail.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = 9A5090B1232880C8F968C40B /* cj_sea_detail.rgbz */; };
 		26EE490849C3C7A4EF01A460 /* AlpsData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A80FBCEC5BC296A1D1AC5AE /* AlpsData.swift */; };
 		278B20583ECE6A589FC31B31 /* CameraSpring.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDD72B488C19083A0EE46263 /* CameraSpring.swift */; };
+		286156A7B847E27267884A32 /* cj_rider_skin_rough.jpg in Resources */ = {isa = PBXBuildFile; fileRef = CC5FC40417D599A35B853F64 /* cj_rider_skin_rough.jpg */; };
+		287E51565A30DCCD582C85F6 /* cj_rider.bin in Resources */ = {isa = PBXBuildFile; fileRef = 842C938F4C0D6EFA918ECCCD /* cj_rider.bin */; };
 		28FCD7A9F3F06B95AF584359 /* GearTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE76ACCF85FA8CA2C6DB6DE9 /* GearTracker.swift */; };
 		29262D89DF8AF566F122D63D /* cj_road_cracks.astcz in Resources */ = {isa = PBXBuildFile; fileRef = 300D7DBFCBC8F7DB167F406B /* cj_road_cracks.astcz */; };
 		29C55E6D8C0299D339DAC0E5 /* molenberg_ortho_ground.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3B6ED47BB40444F306DA55C6 /* molenberg_ortho_ground.jpg */; };
@@ -88,6 +94,7 @@
 		35EB0AFBE175A4FD828E171B /* cj_signs.png in Resources */ = {isa = PBXBuildFile; fileRef = 0FA890F2352235CC589E74F1 /* cj_signs.png */; };
 		3653066288920E6FB73FA02E /* WorkoutPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB6EADEB664BB310D1893E85 /* WorkoutPickerSheet.swift */; };
 		36FE5BD9776A273B4E03EC32 /* LiveQualityGovernor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 687D9B54200900D67517534E /* LiveQualityGovernor.swift */; };
+		373025A7769FB80BB5766DED /* cj_rider_bike.bin in Resources */ = {isa = PBXBuildFile; fileRef = B6FCD776785BF3BB54DBC7BC /* cj_rider_bike.bin */; };
 		393C015623FA2D1E9AA4BC18 /* StopConfirmOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E622560DBC9D6C4741D51D3 /* StopConfirmOverlay.swift */; };
 		3987B91943563D6B651BFE97 /* AlpsPlants.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC04EB9A86E767775611A013 /* AlpsPlants.swift */; };
 		3A04317DB07006D0EDCE041A /* SkyLighting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C880BB32887D9D65C7BEBDD /* SkyLighting.swift */; };
@@ -119,11 +126,13 @@
 		46B3EECDCBD94B4823A89A0A /* AlpsMesh.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EF474F9CF8D134875EF8EC9 /* AlpsMesh.swift */; };
 		47285DEF9B70E0837BAF1A98 /* cj_sky_lig_pz.jpg in Resources */ = {isa = PBXBuildFile; fileRef = DA73EE9276C22D1B32FB675B /* cj_sky_lig_pz.jpg */; };
 		48C90BD8D439C43C8049A514 /* poggio_splat.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = 5C7DE072CB535DEE12DD5C4D /* poggio_splat.rgbz */; };
+		48DB968C35088330B92AE77C /* RiderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A47C3631732466B2A035AA4 /* RiderTests.swift */; };
 		4952F6C01A02C99610393681 /* cj_alps_snow.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = 2534F3934BDE377ABCF0C98E /* cj_alps_snow.rgbz */; };
 		4A79BFBA075852DF33280EF3 /* CourseLogDump.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9F8DBDEE0ADF41AEF2C683F /* CourseLogDump.swift */; };
 		4B2E4BD61CC1A51CE032F027 /* CourseArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88AA32F1255B14AF0CCD1402 /* CourseArt.swift */; };
 		4B73087895D8E274D60CD153 /* AlpsRelief.swift in Sources */ = {isa = PBXBuildFile; fileRef = 145C2409DC1030ACEECF6E83 /* AlpsRelief.swift */; };
 		4BDCFE3A9A3CC97906898F26 /* cj_alps_rock_colour.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 9885DAD84E93765A54A0FB33 /* cj_alps_rock_colour.jpg */; };
+		4CA1B38A5183ECD9CD6FF9D0 /* cj_rider_tyre_color.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0EB1B406D496302372F50490 /* cj_rider_tyre_color.jpg */; };
 		4D6CF32DF805BF4122974B6C /* RideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD59C8BE8974EE520A981D7C /* RideView.swift */; };
 		4E57241EE1BBA44BAFE299A0 /* WorldBudgetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9D023ACB1F74BC4049F0863 /* WorldBudgetTests.swift */; };
 		4EDDBE0A1ACDA4E8D5941F1B /* SettFarMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38E115B36E6DF285BF18ADFA /* SettFarMap.swift */; };
@@ -169,6 +178,7 @@
 		740192C0A62E5EB6A2EFC28A /* cj_alps_grass_colour.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 10032FC0E4A324156E44A66C /* cj_alps_grass_colour.jpg */; };
 		743FF29A0382690D17130F38 /* HistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46E85FD69FDC5DCA3016DF56 /* HistoryView.swift */; };
 		747774D0AE736C1FB7C98ABB /* cj_house_colour.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 4DDFEF7C60290285E56ACB93 /* cj_house_colour.jpg */; };
+		758C9F27EF5EB9221F767906 /* cj_rider_kit_normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = CDD23A6ED22049C2D98BCB77 /* cj_rider_kit_normal.jpg */; };
 		7762E7528F97E2634CDA0FDB /* CourseRideSamplesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87FCF7874FB04FD2882CA10C /* CourseRideSamplesTests.swift */; };
 		789DC2C8CEB9B9D78568AD9F /* AlpsWorld.swift in Sources */ = {isa = PBXBuildFile; fileRef = F355BA4ECFDBDAA9D1565451 /* AlpsWorld.swift */; };
 		78AA6D1DCAAAC7FBA14C8FF3 /* CourseWorldBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B6954ECE3210A3EBA3947CB /* CourseWorldBuilder.swift */; };
@@ -196,6 +206,7 @@
 		879D0653BA90C370E7F38D43 /* SettStyleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC5FB03D6E6A513ACA3E5B98 /* SettStyleTests.swift */; };
 		8843A8E7EC833AFD5DD6BE5F /* cj_skyenv_pz.jpg in Resources */ = {isa = PBXBuildFile; fileRef = A8F4E28492F55C2BA16C5677 /* cj_skyenv_pz.jpg */; };
 		8988BE4AEF26E440BDB9DC2C /* CourseRideController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88280AAB1541B91F62DA9CD0 /* CourseRideController.swift */; };
+		899531517316754C398288F5 /* cj_rider_bike_rough.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 307F276B174213B21D4520E2 /* cj_rider_bike_rough.jpg */; };
 		89DDAB5EA2CBAD39F233F024 /* TCXExporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD6916420C79FEF783388FAD /* TCXExporterTests.swift */; };
 		8AFADB5F48C02E80ECFE9D7D /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB29625AF30B7031270D3C15 /* Settings.swift */; };
 		8C78798CCB55F9A2FC6B7986 /* muur_splat.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = DFE0F6145FD2AEFC83387C10 /* muur_splat.rgbz */; };
@@ -209,6 +220,7 @@
 		906275F3F1234D22C9876224 /* RoadHairpinTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4004D1FD9C82EF9D6FB71B22 /* RoadHairpinTests.swift */; };
 		90DA56E6C17FDF876B838F14 /* WorldDebugShots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F70B06A9D7977A6DAA0DB47 /* WorldDebugShots.swift */; };
 		9224C320D845D5BE1BDDAEA5 /* cj_skyenv_alp_nx.jpg in Resources */ = {isa = PBXBuildFile; fileRef = C62EAC85BE08EC7C013671E6 /* cj_skyenv_alp_nx.jpg */; };
+		92349A14450DBAE0A3A3FC03 /* cj_rider_skin_ao.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 1C6E655E3F7CC8CB32680452 /* cj_rider_skin_ao.jpg */; };
 		926E6D3FAA6B38B99385C3F5 /* muur_ortho_ground.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 52888F967D148AB4EEA031F7 /* muur_ortho_ground.jpg */; };
 		93D188F68C758B269C023B05 /* paterberg_splat.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = 03CDE2A6A473CCF563F37B29 /* paterberg_splat.rgbz */; };
 		9514B112188173FCC00CED4F /* FTMSEncodingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01E9D4B7E075307B78DF4546 /* FTMSEncodingTests.swift */; };
@@ -216,6 +228,7 @@
 		9859981ECA6C821C05F0E984 /* cj_alps_meadow_colour.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 04B180B66BD078D77BE37231 /* cj_alps_meadow_colour.jpg */; };
 		98A93A30D089CD7218E90A9D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9C7385020B3CE86C9767E793 /* Assets.xcassets */; };
 		9963BB5D8A68BB0EC0E1E26D /* Zone.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A21BCD05706976595E49E1E /* Zone.swift */; };
+		99BFE7A862245CC5E22E3BF0 /* cj_rider_skin_color.jpg in Resources */ = {isa = PBXBuildFile; fileRef = CA6D4C8FC42ECF1D09F7B71F /* cj_rider_skin_color.jpg */; };
 		99EF41D7186AC6FB9735D8D5 /* WorldShaders+Ground.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21695A492E4BC9F2690002FC /* WorldShaders+Ground.swift */; };
 		9A94EDB001769331519D36FC /* paterberg_ortho_ground.jpg in Resources */ = {isa = PBXBuildFile; fileRef = ACE8A7EEC8A6F6BE106E989F /* paterberg_ortho_ground.jpg */; };
 		9BCADA6017C62069B13ACF86 /* cj_sky_lig_px.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 1C52BF21EA1041D2A14B74F6 /* cj_sky_lig_px.jpg */; };
@@ -228,6 +241,7 @@
 		A35F97481DA288569EC6A107 /* RoadsideBuilder+Riviera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71426A9BDF11FD02196FBD84 /* RoadsideBuilder+Riviera.swift */; };
 		A3DA50D2BDFC98DB2802C84A /* ScheduleForLaterSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8572753D202928A81E22F03 /* ScheduleForLaterSheet.swift */; };
 		A49A1514DC06597A7EA19D27 /* WorkoutDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DA902ADA1387F13230409C6 /* WorkoutDetailView.swift */; };
+		A4BCF51C101C4D82E630DEBC /* cj_rider_kit_ao.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 1107BC30C3EA573FA88E2230 /* cj_rider_kit_ao.jpg */; };
 		A5B82ABA61B53B570D574444 /* oudekwaremont_light.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = 4D034851E44C62AD2869288C /* oudekwaremont_light.rgbz */; };
 		A6E3841921A014B458E5F48D /* WorkoutPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BA4F37A09097307A9B0BB7C /* WorkoutPlayer.swift */; };
 		A78D3F8886C4977398356561 /* cj_facade_lig.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 5C935D777760679CEAA81065 /* cj_facade_lig.jpg */; };
@@ -251,6 +265,7 @@
 		B3EBF4446F2E9B222E0D10A0 /* WorldBudget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13B51F8879C57303D10CCA9F /* WorldBudget.swift */; };
 		B46DCF3FA665029F068A895A /* CourseProfileViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0BF55BF0000F40A9B475DF /* CourseProfileViews.swift */; };
 		B58CA93CA078FA138CF1C3D1 /* CoursePersonalBestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50E10EAC8580D5C377C8EEE /* CoursePersonalBestTests.swift */; };
+		B646A2789B200FB2858373D7 /* cj_rider_gear_color.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 65783096446545B775924371 /* cj_rider_gear_color.jpg */; };
 		B6CD753D67C598D11B9DA328 /* cj_impostor_med.png in Resources */ = {isa = PBXBuildFile; fileRef = FF07C2A2C688089B855A5401 /* cj_impostor_med.png */; };
 		B7EDF88B4941F3A0B66BB0BC /* oudekwaremont_ortho_ground.jpg in Resources */ = {isa = PBXBuildFile; fileRef = E438A5DD8E5C982BE46ABB39 /* oudekwaremont_ortho_ground.jpg */; };
 		B83491C0B10FF55C0B9CFCCD /* cj_alps_outcrop_colour.jpg in Resources */ = {isa = PBXBuildFile; fileRef = C519935C6E94BAFE3615F4F7 /* cj_alps_outcrop_colour.jpg */; };
@@ -261,10 +276,12 @@
 		BAA8DB5CE083E90843C1CE4F /* RoadsideBuilder+RivieraProps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80967FA497CB22C79D9BA1D6 /* RoadsideBuilder+RivieraProps.swift */; };
 		BABED744A2BA262F9A23BC1B /* IntervalEditBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B23BF1F345751BA37219ADD /* IntervalEditBar.swift */; };
 		BB67DB5E296F62EA67BE3A68 /* cj_impostor_med_detail.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = 88C8169416B6A63CB655EE44 /* cj_impostor_med_detail.rgbz */; };
+		BDA200F06F19F37BD5C03040 /* cj_rider_jacket_rough.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 14EE6CBBCE092BE07B27334D /* cj_rider_jacket_rough.jpg */; };
 		BFDCF1CE90DC5D6BA98DF457 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D658811265D09659A8C1D3B /* CalendarView.swift */; };
 		C33909BD3EB73EB18E79C7E3 /* taaienberg_ortho_ground.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 304C8D4A463331459A7FE9F0 /* taaienberg_ortho_ground.jpg */; };
 		C339D19BC077595A7F71C48C /* HRManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD14DA6F0DFAE1F0B9B757B7 /* HRManager.swift */; };
 		C34D5209393312442D5F418A /* RideDataFadeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F990D867546470992220DFD3 /* RideDataFadeTests.swift */; };
+		C56010607E1CA810BF435BF8 /* cj_rider_gear_normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = C1171E472F99F1E24096F077 /* cj_rider_gear_normal.jpg */; };
 		C6AE3F3B74C20B7D4384C1CE /* koppenberg_splat.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = 7CB496886621B1E66038A3CE /* koppenberg_splat.rgbz */; };
 		C752E561ECCCA40EFA41463A /* CourseListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E60BA0B5131BABFFF94F0724 /* CourseListView.swift */; };
 		C7C430D85F47665A6F9C9AE6 /* WorldLightingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD478CD0D97E2A7A3C2FA75C /* WorldLightingTests.swift */; };
@@ -272,6 +289,7 @@
 		C9712F2FB234F7D8B26B0D27 /* WorldMaterials+Ground.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE413DD639A80B626951EDA6 /* WorldMaterials+Ground.swift */; };
 		CACF3E52F4A97BD7DE4C0027 /* RidePhysics.swift in Sources */ = {isa = PBXBuildFile; fileRef = C15EB665F962BA9054013B77 /* RidePhysics.swift */; };
 		CD6F0E904F1A2ABAFB89419B /* CourseScenePreviewHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41B29710CF6B26CD09D1CE0B /* CourseScenePreviewHost.swift */; };
+		CE0244C6834E38F73AAAD094 /* cj_rider_kit_rough.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 37B67861774D89D160659C64 /* cj_rider_kit_rough.jpg */; };
 		CE0C8613634C3A43B4FEA122 /* SeaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBD8CF40BAECE60713B491E2 /* SeaTests.swift */; };
 		CE0E0473DB38700831A0D6E6 /* cj_house_shingle.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 9C7A0B2692E19384FD109808 /* cj_house_shingle.jpg */; };
 		CED4C8A5BFA5A6F12810A725 /* cj_road_snow.astcz in Resources */ = {isa = PBXBuildFile; fileRef = 2CB3A0E1F33FAB5409AD1CCC /* cj_road_snow.astcz */; };
@@ -282,6 +300,7 @@
 		D18070413E50F6B20669B1DE /* BuildingBuilder+Riviera.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDE3677E08A9C7AFCAFB9DC5 /* BuildingBuilder+Riviera.swift */; };
 		D4EB174E8EC9EE18E2FB79F1 /* ClimbHistorySection.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA9523140B47E9E0810092B9 /* ClimbHistorySection.swift */; };
 		D5BF646118CEF760727B67D9 /* HeightRaster.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25FA5672C03582B2B97668B3 /* HeightRaster.swift */; };
+		D5E0B9E67661A6548F1FECA4 /* cj_rider_jacket_color.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 54BE4ACD6F5E55C4F68A4092 /* cj_rider_jacket_color.jpg */; };
 		D797EFF4286F7467270337E4 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5A39ADEABF307D2BA4AAD11 /* RootView.swift */; };
 		D7C90F698B51F9362E856AA2 /* cj_asphalt_fine_detail.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = 640C4D79B952BF15D62192B9 /* cj_asphalt_fine_detail.rgbz */; };
 		D85D3A12C92939525EB4E35C /* poggio_ortho_far.jpg in Resources */ = {isa = PBXBuildFile; fileRef = CA35C30C91A471BBDD3447C8 /* poggio_ortho_far.jpg */; };
@@ -292,6 +311,7 @@
 		DB2751AFEA015C37DD33B281 /* cj_alps_trees.bin in Resources */ = {isa = PBXBuildFile; fileRef = 0FE53BD0A8D997BEF24C2EB5 /* cj_alps_trees.bin */; };
 		DB497A7D0A115D6EDD63726A /* CameraRig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90D4B4A873658965A1BD1C41 /* CameraRig.swift */; };
 		DD7B5958EF145C5E93BB6FBC /* SeaBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5A7BADFCC7A9FE261B7A812 /* SeaBuilder.swift */; };
+		DD8AE3483671CCC917F872EE /* cj_rider_jacket.bin in Resources */ = {isa = PBXBuildFile; fileRef = C188550B3773C7A543F3F5BC /* cj_rider_jacket.bin */; };
 		DDAA0773833A142E8B24EF76 /* CustomWorkoutModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D5E89461389BBE63D5B7131 /* CustomWorkoutModel.swift */; };
 		DFCF52F41CC29FEC9C1CF20E /* AlpsHouseShaders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01D1C56AE43C3CF1EB95738C /* AlpsHouseShaders.swift */; };
 		DFE9F096C914CE0B1DD0BAA4 /* cj_bark_albedo.jpg in Resources */ = {isa = PBXBuildFile; fileRef = B0E4C63ACDA7E207ECA66FEA /* cj_bark_albedo.jpg */; };
@@ -305,8 +325,10 @@
 		E6665EA9EB2812284DEB7BAA /* TreeArchetypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3F25F84525C9DCFC0ECE7BC /* TreeArchetypes.swift */; };
 		E74461E4289D7EC93CD5C91B /* CourseRideSettingsControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FDE61A337378085218E7966 /* CourseRideSettingsControls.swift */; };
 		E957F0EDB546FC099986855C /* cj_house_planks.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 78A9FA3F861B2D4D82E62E9E /* cj_house_planks.jpg */; };
+		E9ED64AE0C06E9AD65280AE4 /* RiderModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15828DB49A0282F99EBD28E9 /* RiderModel.swift */; };
 		EA9CD7BA0A70798CF696CD15 /* AlpsHouses.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1479E270782E15FF11DDBF81 /* AlpsHouses.swift */; };
 		EAA075756F4584392B296495 /* cj_alps_gravel.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = 38A2C282CA1F10EB0E1A25AB /* cj_alps_gravel.rgbz */; };
+		EBB3710408CAE693AB756DED /* cj_rider_jacket_normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = BD5B7B7C8BF98762A515D689 /* cj_rider_jacket_normal.jpg */; };
 		ECD918DE4D68D1ECFEDECA6E /* cj_foliage.png in Resources */ = {isa = PBXBuildFile; fileRef = BB6B3EB4AF105B7E4BED0D34 /* cj_foliage.png */; };
 		ED5568BE3B666316F788F12F /* AlpsWeather.swift in Sources */ = {isa = PBXBuildFile; fileRef = A79F2B94824940AC67B76194 /* AlpsWeather.swift */; };
 		EE0ED61F0BD68F614EFC58FA /* cj_asphalt_albedo.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0EC6CE876C0021DBE03439B1 /* cj_asphalt_albedo.jpg */; };
@@ -325,12 +347,15 @@
 		F534CE93A32AF8BCB282BB6F /* WorldShaders+Buildings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C30E71515652FD322536A3A /* WorldShaders+Buildings.swift */; };
 		F5E20DDAEEF8D39DF2926EAB /* RoadBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93C27598A0384D1B90196D7A /* RoadBuilder.swift */; };
 		F79F4C47BD0E3668B850B6C5 /* AlpsRange.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37F0CFDFA38DA6D2DD19A3D5 /* AlpsRange.swift */; };
+		F7A7672C7E9DE957F27D4254 /* cj_rider_bike_normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3E8A3031FE805DC32619B5C6 /* cj_rider_bike_normal.jpg */; };
 		F810FEC279D13874A1FBB071 /* cj_alps_outcrop.rgbz in Resources */ = {isa = PBXBuildFile; fileRef = 90942676B2E4DE2FB4B9E163 /* cj_alps_outcrop.rgbz */; };
+		F91F6C038F0E697D145D6710 /* cj_rider_jacket_ao.jpg in Resources */ = {isa = PBXBuildFile; fileRef = D78D59A3E1EF44A533CCB4A2 /* cj_rider_jacket_ao.jpg */; };
 		F9605EBD2BD96FA1ACEB93DA /* AlpsSun.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7AE4289D1B0B18280662401 /* AlpsSun.swift */; };
 		FA3B146E34972BD0C9C35780 /* cj_house_render.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 16B737933EB6D62F0C527FE4 /* cj_house_render.jpg */; };
 		FA698C7C61E32A7B760393D6 /* WorldShaders+Roadside.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C8FFCE7563D12BE26D83F06 /* WorldShaders+Roadside.swift */; };
 		FBE3C6271C9633FF5466B83D /* RideSettingsPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4D44C4123CD39755C9C78BF /* RideSettingsPanel.swift */; };
 		FCDCA630038DF0BE817E490C /* WorldLook+Sky.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7D46AE3E87E83FA3E94C04A /* WorldLook+Sky.swift */; };
+		FD335DCB26C9C09A2B2FAAC7 /* cj_rider_skin_normal.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 887A3620B618162E9801BD54 /* cj_rider_skin_normal.jpg */; };
 		FDA6BE5FDA70CCFBA549B35D /* WorkoutsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 768C9304952E6E9A246A2914 /* WorkoutsView.swift */; };
 		FE0C4A73091B26611C7BB767 /* RoadsideRivieraTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07A17616EF26F6C55FF5CC6F /* RoadsideRivieraTests.swift */; };
 		FE299F68246F799CF8605706 /* cj_foliage_med.png in Resources */ = {isa = PBXBuildFile; fileRef = 23278B4F5B7AC3205F258019 /* cj_foliage_med.png */; };
@@ -365,6 +390,7 @@
 		0801789C3556EAA0FFDCF3B0 /* CycleJamesTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = CycleJamesTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		096E8D20A018E13E1B268E0A /* OrientationLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrientationLock.swift; sourceTree = "<group>"; };
 		09D0E9C0282E931415CDADF9 /* BuildingBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildingBuilder.swift; sourceTree = "<group>"; };
+		0A47C3631732466B2A035AA4 /* RiderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiderTests.swift; sourceTree = "<group>"; };
 		0B4FB825551E14BEBA7EA0AB /* WorkoutFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutFilter.swift; sourceTree = "<group>"; };
 		0B583E5AC379BA9F816A11B6 /* cj_house_joinery.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_house_joinery.jpg; sourceTree = "<group>"; };
 		0B6954ECE3210A3EBA3947CB /* CourseWorldBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseWorldBuilder.swift; sourceTree = "<group>"; };
@@ -374,10 +400,12 @@
 		0CB2962BC5C9256A11E8BC5C /* RideModeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideModeTests.swift; sourceTree = "<group>"; };
 		0D3DDCB25365FED10E350227 /* RideSessionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideSessionModel.swift; sourceTree = "<group>"; };
 		0DE727DC721FF0C781C044E8 /* cj_house_roman.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_house_roman.jpg; sourceTree = "<group>"; };
+		0EB1B406D496302372F50490 /* cj_rider_tyre_color.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_tyre_color.jpg; sourceTree = "<group>"; };
 		0EC6CE876C0021DBE03439B1 /* cj_asphalt_albedo.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_asphalt_albedo.jpg; sourceTree = "<group>"; };
 		0FA890F2352235CC589E74F1 /* cj_signs.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = cj_signs.png; sourceTree = "<group>"; };
 		0FE53BD0A8D997BEF24C2EB5 /* cj_alps_trees.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = cj_alps_trees.bin; sourceTree = "<group>"; };
 		10032FC0E4A324156E44A66C /* cj_alps_grass_colour.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_alps_grass_colour.jpg; sourceTree = "<group>"; };
+		1107BC30C3EA573FA88E2230 /* cj_rider_kit_ao.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_kit_ao.jpg; sourceTree = "<group>"; };
 		13856D81575BC3A28DF04EBD /* WorldMaterials+Roadside.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorldMaterials+Roadside.swift"; sourceTree = "<group>"; };
 		13B51F8879C57303D10CCA9F /* WorldBudget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorldBudget.swift; sourceTree = "<group>"; };
 		13EDB42DB4BB32145BCB4DE0 /* PowerMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PowerMetrics.swift; sourceTree = "<group>"; };
@@ -385,7 +413,9 @@
 		143068851826AAF26B2DFF3A /* cj_alps_plants_data.astcz */ = {isa = PBXFileReference; path = cj_alps_plants_data.astcz; sourceTree = "<group>"; };
 		145C2409DC1030ACEECF6E83 /* AlpsRelief.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlpsRelief.swift; sourceTree = "<group>"; };
 		1479E270782E15FF11DDBF81 /* AlpsHouses.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlpsHouses.swift; sourceTree = "<group>"; };
+		14EE6CBBCE092BE07B27334D /* cj_rider_jacket_rough.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_jacket_rough.jpg; sourceTree = "<group>"; };
 		15337C22199825CD8213647B /* cj_skyenv_alp_py.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_skyenv_alp_py.jpg; sourceTree = "<group>"; };
+		15828DB49A0282F99EBD28E9 /* RiderModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiderModel.swift; sourceTree = "<group>"; };
 		16B737933EB6D62F0C527FE4 /* cj_house_render.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_house_render.jpg; sourceTree = "<group>"; };
 		174F3D6695D7B49470AF66BE /* CourseSeriesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseSeriesTests.swift; sourceTree = "<group>"; };
 		1887AD3521A7DE6BB5888637 /* oudekwaremont_splat.rgbz */ = {isa = PBXFileReference; path = oudekwaremont_splat.rgbz; sourceTree = "<group>"; };
@@ -393,6 +423,7 @@
 		19E8D40EFFD1EC5F12211928 /* RideSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideSnapshot.swift; sourceTree = "<group>"; };
 		19FC797CDFB0F012501F2848 /* BuildingBuilderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildingBuilderTests.swift; sourceTree = "<group>"; };
 		1C52BF21EA1041D2A14B74F6 /* cj_sky_lig_px.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_sky_lig_px.jpg; sourceTree = "<group>"; };
+		1C6E655E3F7CC8CB32680452 /* cj_rider_skin_ao.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_skin_ao.jpg; sourceTree = "<group>"; };
 		1C8F5BC22E3DCC6CC7F57D10 /* WorldMaterials+Live.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorldMaterials+Live.swift"; sourceTree = "<group>"; };
 		1DA902ADA1387F13230409C6 /* WorkoutDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutDetailView.swift; sourceTree = "<group>"; };
 		204153A39B832366551342BB /* cj_sky_nz.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_sky_nz.jpg; sourceTree = "<group>"; };
@@ -417,25 +448,31 @@
 		2BA4F37A09097307A9B0BB7C /* WorkoutPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutPlayer.swift; sourceTree = "<group>"; };
 		2CB3A0E1F33FAB5409AD1CCC /* cj_road_snow.astcz */ = {isa = PBXFileReference; path = cj_road_snow.astcz; sourceTree = "<group>"; };
 		2CB5B6C76728E11F1BE935A5 /* cj_signs_map.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = cj_signs_map.json; sourceTree = "<group>"; };
+		2EBD6B67FB8002F76E4CA2B7 /* cj_rider_kit_color.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_kit_color.jpg; sourceTree = "<group>"; };
 		300D7DBFCBC8F7DB167F406B /* cj_road_cracks.astcz */ = {isa = PBXFileReference; path = cj_road_cracks.astcz; sourceTree = "<group>"; };
 		3021C1173F01D4D85599E274 /* cj_skyenv_alp_nz.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_skyenv_alp_nz.jpg; sourceTree = "<group>"; };
 		304C8D4A463331459A7FE9F0 /* taaienberg_ortho_ground.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = taaienberg_ortho_ground.jpg; sourceTree = "<group>"; };
 		305180187B96D40006981F76 /* GroundColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroundColor.swift; sourceTree = "<group>"; };
+		307F276B174213B21D4520E2 /* cj_rider_bike_rough.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_bike_rough.jpg; sourceTree = "<group>"; };
 		3296CC0597F16AEAC3B27DE7 /* WorldMaterials+Buildings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorldMaterials+Buildings.swift"; sourceTree = "<group>"; };
 		3413B27E31AD7912F1F00023 /* CycleJamesApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CycleJamesApp.swift; sourceTree = "<group>"; };
 		35D79C49A853E41A6543528D /* cj_house_boards.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_house_boards.jpg; sourceTree = "<group>"; };
 		3697C66436D5EF13FD70CD54 /* BuiltInWorkouts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuiltInWorkouts.swift; sourceTree = "<group>"; };
 		36D233EC39C36A14272B23DD /* cj_roof_detail.rgbz */ = {isa = PBXFileReference; path = cj_roof_detail.rgbz; sourceTree = "<group>"; };
+		37B67861774D89D160659C64 /* cj_rider_kit_rough.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_kit_rough.jpg; sourceTree = "<group>"; };
 		37F0CFDFA38DA6D2DD19A3D5 /* AlpsRange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlpsRange.swift; sourceTree = "<group>"; };
 		381E222819FF32A8ABD3BEEC /* ClimbTimer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClimbTimer.swift; sourceTree = "<group>"; };
 		38A2C282CA1F10EB0E1A25AB /* cj_alps_gravel.rgbz */ = {isa = PBXFileReference; path = cj_alps_gravel.rgbz; sourceTree = "<group>"; };
 		38E115B36E6DF285BF18ADFA /* SettFarMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettFarMap.swift; sourceTree = "<group>"; };
 		395081239A7FB049C05FBEC2 /* cj_alps_grass.rgbz */ = {isa = PBXFileReference; path = cj_alps_grass.rgbz; sourceTree = "<group>"; };
 		3B6ED47BB40444F306DA55C6 /* molenberg_ortho_ground.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = molenberg_ortho_ground.jpg; sourceTree = "<group>"; };
+		3BA4C35411242E38EFD343A6 /* cj_rider_gear_rough.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_gear_rough.jpg; sourceTree = "<group>"; };
 		3CC2818092CBB742E52D3D4B /* WorldMaterials+Light.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorldMaterials+Light.swift"; sourceTree = "<group>"; };
+		3D0E6FF13D5875FA5A8ADA35 /* cj_rider_bike_color.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_bike_color.jpg; sourceTree = "<group>"; };
 		3D5E89461389BBE63D5B7131 /* CustomWorkoutModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomWorkoutModel.swift; sourceTree = "<group>"; };
 		3D658811265D09659A8C1D3B /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
 		3DE0F23BF9D848D168F8CAD8 /* cj_sky_px.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_sky_px.jpg; sourceTree = "<group>"; };
+		3E8A3031FE805DC32619B5C6 /* cj_rider_bike_normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_bike_normal.jpg; sourceTree = "<group>"; };
 		4004D1FD9C82EF9D6FB71B22 /* RoadHairpinTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoadHairpinTests.swift; sourceTree = "<group>"; };
 		41B29710CF6B26CD09D1CE0B /* CourseScenePreviewHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseScenePreviewHost.swift; sourceTree = "<group>"; };
 		41BBAB7D05BE10027471F903 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
@@ -461,6 +498,7 @@
 		516786CCBE417549E0D3916A /* WorldShaders+Sea.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorldShaders+Sea.swift"; sourceTree = "<group>"; };
 		52888F967D148AB4EEA031F7 /* muur_ortho_ground.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = muur_ortho_ground.jpg; sourceTree = "<group>"; };
 		5333FFEB29BF9ABCD734F97C /* WorldLook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorldLook.swift; sourceTree = "<group>"; };
+		54BE4ACD6F5E55C4F68A4092 /* cj_rider_jacket_color.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_jacket_color.jpg; sourceTree = "<group>"; };
 		5512932850A248A6ABE7732A /* cj_sky_lig_nz.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_sky_lig_nz.jpg; sourceTree = "<group>"; };
 		5615116856CF6B9E60874EAB /* CourseWorld.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseWorld.swift; sourceTree = "<group>"; };
 		570CD782243E928071F235E2 /* koppenberg_light.rgbz */ = {isa = PBXFileReference; path = koppenberg_light.rgbz; sourceTree = "<group>"; };
@@ -485,6 +523,7 @@
 		6387688F8F5658F6EBEDFD5A /* HeroIntervalCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeroIntervalCard.swift; sourceTree = "<group>"; };
 		640C4D79B952BF15D62192B9 /* cj_asphalt_fine_detail.rgbz */ = {isa = PBXFileReference; path = cj_asphalt_fine_detail.rgbz; sourceTree = "<group>"; };
 		6493D3424FCF28B7A1DFE6B2 /* cj_skyenv_alp_ny.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_skyenv_alp_ny.jpg; sourceTree = "<group>"; };
+		65783096446545B775924371 /* cj_rider_gear_color.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_gear_color.jpg; sourceTree = "<group>"; };
 		687D9B54200900D67517534E /* LiveQualityGovernor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveQualityGovernor.swift; sourceTree = "<group>"; };
 		69C670B6A8344CDD40B95D22 /* CourseRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseRoute.swift; sourceTree = "<group>"; };
 		6AD8802FCFB29672F33CA750 /* CourseDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseDetailView.swift; sourceTree = "<group>"; };
@@ -500,6 +539,7 @@
 		71426A9BDF11FD02196FBD84 /* RoadsideBuilder+Riviera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "RoadsideBuilder+Riviera.swift"; sourceTree = "<group>"; };
 		740458331426897FFD573289 /* poggio_ortho_ground.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = poggio_ortho_ground.jpg; sourceTree = "<group>"; };
 		75673FB3006E493E4F2B8735 /* cj_asphalt_fine_albedo.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_asphalt_fine_albedo.jpg; sourceTree = "<group>"; };
+		757A76D0BEC58EBB17231E82 /* RiderJacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RiderJacket.swift; sourceTree = "<group>"; };
 		75BDB0A7FF6B212AA6A019A0 /* VegetationBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VegetationBuilder.swift; sourceTree = "<group>"; };
 		768C9304952E6E9A246A2914 /* WorkoutsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutsView.swift; sourceTree = "<group>"; };
 		769AE30316BFD853B7CB02EE /* RideDataFade.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideDataFade.swift; sourceTree = "<group>"; };
@@ -520,11 +560,13 @@
 		81501E582C63A162BDD750B9 /* FavouritesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavouritesStore.swift; sourceTree = "<group>"; };
 		84001CD29F43A18F56AE9830 /* CourseRideOverlays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseRideOverlays.swift; sourceTree = "<group>"; };
 		84017D53FDC7E40D16B71DB9 /* ShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSheet.swift; sourceTree = "<group>"; };
+		842C938F4C0D6EFA918ECCCD /* cj_rider.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = cj_rider.bin; sourceTree = "<group>"; };
 		8476AE58B3F1BFC4773FF514 /* cj_sett_grain.rgbz */ = {isa = PBXFileReference; path = cj_sett_grain.rgbz; sourceTree = "<group>"; };
 		86F4F546B4FFF6E86494E930 /* cj_stone_lig_detail.rgbz */ = {isa = PBXFileReference; path = cj_stone_lig_detail.rgbz; sourceTree = "<group>"; };
 		86FCFE731536CD4C78AEE049 /* cj_skyenv_ny.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_skyenv_ny.jpg; sourceTree = "<group>"; };
 		87FCF7874FB04FD2882CA10C /* CourseRideSamplesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseRideSamplesTests.swift; sourceTree = "<group>"; };
 		88280AAB1541B91F62DA9CD0 /* CourseRideController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseRideController.swift; sourceTree = "<group>"; };
+		887A3620B618162E9801BD54 /* cj_rider_skin_normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_skin_normal.jpg; sourceTree = "<group>"; };
 		88AA32F1255B14AF0CCD1402 /* CourseArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseArt.swift; sourceTree = "<group>"; };
 		88C8169416B6A63CB655EE44 /* cj_impostor_med_detail.rgbz */ = {isa = PBXFileReference; path = cj_impostor_med_detail.rgbz; sourceTree = "<group>"; };
 		8967DE71E99E409313373469 /* cj_skyenv_lig_px.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_skyenv_lig_px.jpg; sourceTree = "<group>"; };
@@ -586,6 +628,7 @@
 		B538052287D2B053DDC2F08A /* Courses */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Courses; path = CycleJames/Resources/Courses; sourceTree = SOURCE_ROOT; };
 		B570935389484BF33FD3CFFF /* ConnectDevicesSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectDevicesSheet.swift; sourceTree = "<group>"; };
 		B5E8EF33E06BDED6BC643ED9 /* FavouritesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavouritesView.swift; sourceTree = "<group>"; };
+		B6FCD776785BF3BB54DBC7BC /* cj_rider_bike.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = cj_rider_bike.bin; sourceTree = "<group>"; };
 		B7A282C4C06B730487A252CE /* cj_impostor.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = cj_impostor.png; sourceTree = "<group>"; };
 		B7F1B390A281483D899F797F /* cj_farfields.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_farfields.jpg; sourceTree = "<group>"; };
 		B97D9AD2586E6EA22E32A02D /* CoursePostTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoursePostTests.swift; sourceTree = "<group>"; };
@@ -593,15 +636,18 @@
 		BA5B5BC0E7ED73F444328C07 /* SkyBakeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkyBakeTests.swift; sourceTree = "<group>"; };
 		BB29625AF30B7031270D3C15 /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		BB6B3EB4AF105B7E4BED0D34 /* cj_foliage.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = cj_foliage.png; sourceTree = "<group>"; };
+		BD5B7B7C8BF98762A515D689 /* cj_rider_jacket_normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_jacket_normal.jpg; sourceTree = "<group>"; };
 		BD8AC393078D4153E26FD147 /* CycleJames.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = CycleJames.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		BE413DD639A80B626951EDA6 /* WorldMaterials+Ground.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorldMaterials+Ground.swift"; sourceTree = "<group>"; };
 		BF8148333ACF21DF1FCF4F15 /* BergSeriesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BergSeriesView.swift; sourceTree = "<group>"; };
 		BFF0684EC74D92260956FBB8 /* cj_grass_med.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = cj_grass_med.png; sourceTree = "<group>"; };
 		BFF8B14831B2EAB0AD21E053 /* AlpsGround.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlpsGround.swift; sourceTree = "<group>"; };
 		C09F3EC53334FFE40EECBFEB /* cj_skyenv_lig_pz.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_skyenv_lig_pz.jpg; sourceTree = "<group>"; };
+		C1171E472F99F1E24096F077 /* cj_rider_gear_normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_gear_normal.jpg; sourceTree = "<group>"; };
 		C122BBEA23AF844AF7DB926C /* cj_road_marks.astcz */ = {isa = PBXFileReference; path = cj_road_marks.astcz; sourceTree = "<group>"; };
 		C1458F63CCB62F3FBD17704D /* TrainerOwnership.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrainerOwnership.swift; sourceTree = "<group>"; };
 		C15EB665F962BA9054013B77 /* RidePhysics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RidePhysics.swift; sourceTree = "<group>"; };
+		C188550B3773C7A543F3F5BC /* cj_rider_jacket.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; path = cj_rider_jacket.bin; sourceTree = "<group>"; };
 		C519935C6E94BAFE3615F4F7 /* cj_alps_outcrop_colour.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_alps_outcrop_colour.jpg; sourceTree = "<group>"; };
 		C5A7BADFCC7A9FE261B7A812 /* SeaBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeaBuilder.swift; sourceTree = "<group>"; };
 		C62EAC85BE08EC7C013671E6 /* cj_skyenv_alp_nx.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_skyenv_alp_nx.jpg; sourceTree = "<group>"; };
@@ -612,16 +658,20 @@
 		C7CEEAAECF0FAF002E9DB9E0 /* cj_house_stucco.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_house_stucco.jpg; sourceTree = "<group>"; };
 		C88F02925D116E468E5D1CF4 /* SettStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettStyle.swift; sourceTree = "<group>"; };
 		CA35C30C91A471BBDD3447C8 /* poggio_ortho_far.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = poggio_ortho_far.jpg; sourceTree = "<group>"; };
+		CA6D4C8FC42ECF1D09F7B71F /* cj_rider_skin_color.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_skin_color.jpg; sourceTree = "<group>"; };
+		CC5FC40417D599A35B853F64 /* cj_rider_skin_rough.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_skin_rough.jpg; sourceTree = "<group>"; };
 		CC712C352E4AA34A54DC7A34 /* AlpsProps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlpsProps.swift; sourceTree = "<group>"; };
 		CC82FB816C54117E54B62B0F /* cj_sky_lig_nx.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_sky_lig_nx.jpg; sourceTree = "<group>"; };
 		CCE48FE58DD4E72053AF9080 /* ConnectSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectSheets.swift; sourceTree = "<group>"; };
 		CDBCF8E7A1DB5B71A81B0FD1 /* CourseData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseData.swift; sourceTree = "<group>"; };
+		CDD23A6ED22049C2D98BCB77 /* cj_rider_kit_normal.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_kit_normal.jpg; sourceTree = "<group>"; };
 		CF896E13BC2493ACF220208D /* cj_alps_floor_colour.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_alps_floor_colour.jpg; sourceTree = "<group>"; };
 		CFA9375F4B7A715F0A0AEADD /* WorldShaders+Plants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WorldShaders+Plants.swift"; sourceTree = "<group>"; };
 		D174F2B543B80F6D064A2C5F /* CoursePhysicsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoursePhysicsTests.swift; sourceTree = "<group>"; };
 		D31513E32BD6F8219B674DEF /* CourseBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseBundle.swift; sourceTree = "<group>"; };
 		D35B94DF9B48984CB1A2E613 /* cj_asphalt_detail.rgbz */ = {isa = PBXFileReference; path = cj_asphalt_detail.rgbz; sourceTree = "<group>"; };
 		D4F4859E3D38DF207CB2764F /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		D78D59A3E1EF44A533CCB4A2 /* cj_rider_jacket_ao.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_rider_jacket_ao.jpg; sourceTree = "<group>"; };
 		D7B6E6250196E33218830AD0 /* cj_sett_macro.rgbz */ = {isa = PBXFileReference; path = cj_sett_macro.rgbz; sourceTree = "<group>"; };
 		D93FAB6C59AE25DD9AF852BA /* Spacing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Spacing.swift; sourceTree = "<group>"; };
 		D9419540338AA9977D6FBE5D /* cj_sky_nx.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = cj_sky_nx.jpg; sourceTree = "<group>"; };
@@ -772,6 +822,28 @@
 				88C8169416B6A63CB655EE44 /* cj_impostor_med_detail.rgbz */,
 				FF07C2A2C688089B855A5401 /* cj_impostor_med.png */,
 				B7A282C4C06B730487A252CE /* cj_impostor.png */,
+				3D0E6FF13D5875FA5A8ADA35 /* cj_rider_bike_color.jpg */,
+				3E8A3031FE805DC32619B5C6 /* cj_rider_bike_normal.jpg */,
+				307F276B174213B21D4520E2 /* cj_rider_bike_rough.jpg */,
+				B6FCD776785BF3BB54DBC7BC /* cj_rider_bike.bin */,
+				65783096446545B775924371 /* cj_rider_gear_color.jpg */,
+				C1171E472F99F1E24096F077 /* cj_rider_gear_normal.jpg */,
+				3BA4C35411242E38EFD343A6 /* cj_rider_gear_rough.jpg */,
+				D78D59A3E1EF44A533CCB4A2 /* cj_rider_jacket_ao.jpg */,
+				54BE4ACD6F5E55C4F68A4092 /* cj_rider_jacket_color.jpg */,
+				BD5B7B7C8BF98762A515D689 /* cj_rider_jacket_normal.jpg */,
+				14EE6CBBCE092BE07B27334D /* cj_rider_jacket_rough.jpg */,
+				C188550B3773C7A543F3F5BC /* cj_rider_jacket.bin */,
+				1107BC30C3EA573FA88E2230 /* cj_rider_kit_ao.jpg */,
+				2EBD6B67FB8002F76E4CA2B7 /* cj_rider_kit_color.jpg */,
+				CDD23A6ED22049C2D98BCB77 /* cj_rider_kit_normal.jpg */,
+				37B67861774D89D160659C64 /* cj_rider_kit_rough.jpg */,
+				1C6E655E3F7CC8CB32680452 /* cj_rider_skin_ao.jpg */,
+				CA6D4C8FC42ECF1D09F7B71F /* cj_rider_skin_color.jpg */,
+				887A3620B618162E9801BD54 /* cj_rider_skin_normal.jpg */,
+				CC5FC40417D599A35B853F64 /* cj_rider_skin_rough.jpg */,
+				0EB1B406D496302372F50490 /* cj_rider_tyre_color.jpg */,
+				842C938F4C0D6EFA918ECCCD /* cj_rider.bin */,
 				300D7DBFCBC8F7DB167F406B /* cj_road_cracks.astcz */,
 				C122BBEA23AF844AF7DB926C /* cj_road_marks.astcz */,
 				4EF1F9C61F509280960DA60A /* cj_road_new.astcz */,
@@ -999,8 +1071,10 @@
 			children = (
 				9A0D755A0D61A66689F3A6FD /* RiderBike.swift */,
 				8BA1306720900D91440E5295 /* RiderBody.swift */,
+				757A76D0BEC58EBB17231E82 /* RiderJacket.swift */,
 				E4E734E1BB9F5BA8A509A8B4 /* RiderMaterials.swift */,
 				DA6823E8E0409D45BC607A2D /* RiderMesh.swift */,
+				15828DB49A0282F99EBD28E9 /* RiderModel.swift */,
 				47A1B5932324AD85CC538A38 /* RiderRig.swift */,
 			);
 			path = Rider;
@@ -1116,6 +1190,7 @@
 				E013CE6A3276A89C81289B5A /* ReviewPromptTests.swift */,
 				F990D867546470992220DFD3 /* RideDataFadeTests.swift */,
 				0CB2962BC5C9256A11E8BC5C /* RideModeTests.swift */,
+				0A47C3631732466B2A035AA4 /* RiderTests.swift */,
 				4004D1FD9C82EF9D6FB71B22 /* RoadHairpinTests.swift */,
 				07A17616EF26F6C55FF5CC6F /* RoadsideRivieraTests.swift */,
 				DBD8CF40BAECE60713B491E2 /* SeaTests.swift */,
@@ -1410,6 +1485,28 @@
 				7D7752F3CE880A83169CD182 /* cj_impostor_detail.rgbz in Resources */,
 				B6CD753D67C598D11B9DA328 /* cj_impostor_med.png in Resources */,
 				BB67DB5E296F62EA67BE3A68 /* cj_impostor_med_detail.rgbz in Resources */,
+				287E51565A30DCCD582C85F6 /* cj_rider.bin in Resources */,
+				373025A7769FB80BB5766DED /* cj_rider_bike.bin in Resources */,
+				169890ADB61392A0309A8A60 /* cj_rider_bike_color.jpg in Resources */,
+				F7A7672C7E9DE957F27D4254 /* cj_rider_bike_normal.jpg in Resources */,
+				899531517316754C398288F5 /* cj_rider_bike_rough.jpg in Resources */,
+				B646A2789B200FB2858373D7 /* cj_rider_gear_color.jpg in Resources */,
+				C56010607E1CA810BF435BF8 /* cj_rider_gear_normal.jpg in Resources */,
+				01AD76E0462B8402A435A814 /* cj_rider_gear_rough.jpg in Resources */,
+				DD8AE3483671CCC917F872EE /* cj_rider_jacket.bin in Resources */,
+				F91F6C038F0E697D145D6710 /* cj_rider_jacket_ao.jpg in Resources */,
+				D5E0B9E67661A6548F1FECA4 /* cj_rider_jacket_color.jpg in Resources */,
+				EBB3710408CAE693AB756DED /* cj_rider_jacket_normal.jpg in Resources */,
+				BDA200F06F19F37BD5C03040 /* cj_rider_jacket_rough.jpg in Resources */,
+				A4BCF51C101C4D82E630DEBC /* cj_rider_kit_ao.jpg in Resources */,
+				16102E480322CDDB96BA6353 /* cj_rider_kit_color.jpg in Resources */,
+				758C9F27EF5EB9221F767906 /* cj_rider_kit_normal.jpg in Resources */,
+				CE0244C6834E38F73AAAD094 /* cj_rider_kit_rough.jpg in Resources */,
+				92349A14450DBAE0A3A3FC03 /* cj_rider_skin_ao.jpg in Resources */,
+				99BFE7A862245CC5E22E3BF0 /* cj_rider_skin_color.jpg in Resources */,
+				FD335DCB26C9C09A2B2FAAC7 /* cj_rider_skin_normal.jpg in Resources */,
+				286156A7B847E27267884A32 /* cj_rider_skin_rough.jpg in Resources */,
+				4CA1B38A5183ECD9CD6FF9D0 /* cj_rider_tyre_color.jpg in Resources */,
 				29262D89DF8AF566F122D63D /* cj_road_cracks.astcz in Resources */,
 				B3B5AFAA38AC01431CC68105 /* cj_road_marks.astcz in Resources */,
 				7D797A0A49F38109E5153558 /* cj_road_new.astcz in Resources */,
@@ -1511,6 +1608,7 @@
 				8209DFD43F6B36F532D762D3 /* ReviewPromptTests.swift in Sources */,
 				C34D5209393312442D5F418A /* RideDataFadeTests.swift in Sources */,
 				D0E27D29FCAFBA75FE10BE25 /* RideModeTests.swift in Sources */,
+				48DB968C35088330B92AE77C /* RiderTests.swift in Sources */,
 				906275F3F1234D22C9876224 /* RoadHairpinTests.swift in Sources */,
 				FE0C4A73091B26611C7BB767 /* RoadsideRivieraTests.swift in Sources */,
 				CE0C8613634C3A43B4FEA122 /* SeaTests.swift in Sources */,
@@ -1626,8 +1724,10 @@
 				4D6CF32DF805BF4122974B6C /* RideView.swift in Sources */,
 				3569A59731BC78A4BB50411B /* RiderBike.swift in Sources */,
 				E431C16546835BC0025ECE5B /* RiderBody.swift in Sources */,
+				04D4604470B9B338BBA7BAB7 /* RiderJacket.swift in Sources */,
 				F2CB5CDF750B23633645DC40 /* RiderMaterials.swift in Sources */,
 				1A56636F739553FA04EB9E34 /* RiderMesh.swift in Sources */,
+				E9ED64AE0C06E9AD65280AE4 /* RiderModel.swift in Sources */,
 				4489AD9E6D60CE6316A22321 /* RiderRig.swift in Sources */,
 				1944A971AE6B36E565041BE6 /* RoadBuilder+Riviera.swift in Sources */,
 				F5E20DDAEEF8D39DF2926EAB /* RoadBuilder.swift in Sources */,

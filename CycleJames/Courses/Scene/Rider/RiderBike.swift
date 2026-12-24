@@ -32,18 +32,17 @@ enum BikeGeometry {
     /// Centre of the cleat / foot over each pedal, laterally.
     static let pedalLateral: Float = 0.105
     static let crankFace: Float = 0.060
-    /// Wrist joint and the top of the hood under the palm, per side (±1).
-    static func wrist(_ sx: Float) -> SIMD3<Float> { p(0.497, 0.950, sx * 0.214) }
-    static func hoodTop(_ sx: Float) -> SIMD3<Float> { p(0.566, 0.916, sx * 0.212) }
     /// Saddle: top of the shell where the seat tube line meets it.
     static let saddleTop = seatTube(0.750)
     static let bigRingPitchRadius: Float = 0.1011
 }
 
-/// Meshes for the bike. Static parts are merged into one geometry; parts
-/// that move (wheels, crankset, pedals, chain) are built in their own frames.
+/// Meshes for what is turned or cut: brakes, gears, axles, wheels. (Frame,
+/// bar, saddle and bottle are sculpted: scripts/courses/rider/bike.py.)
+/// Static parts are merged into one geometry; parts that move (wheels,
+/// crankset, pedals, chain) are built in their own frames.
 enum RiderBikeMeshes {
-    enum Slot: Int, CaseIterable { case paint, carbon, rubber, alloy, steel, glove, bottle }
+    enum Slot: Int, CaseIterable { case carbon, alloy, steel }
 
     struct Detail {
         let around: Int
@@ -65,48 +64,13 @@ enum RiderBikeMeshes {
 
     // MARK: Frame and everything bolted to it
 
-    static func frame(_ d: Detail, body: RiderBodyLayout, bodyDetail: RiderBodyMeshes.Detail) -> RiderMesh {
+    static func frame(_ d: Detail) -> RiderMesh {
         var m = RiderMesh(slots: Slot.allCases.count)
-        let paint = Slot.paint.rawValue, carbon = Slot.carbon.rawValue, rubber = Slot.rubber.rawValue
+        let carbon = Slot.carbon.rawValue
         let alloy = Slot.alloy.rawValue, steel = Slot.steel.rawValue
         let n = d.around
-        func paintUV(_ r: RiderMaterials.PaintRegion) -> (Float, Float) -> SIMD2<Float> {
-            { t, th in RiderMaterials.paintUV(r, th, t) }
-        }
         func lerp(_ a: Float, _ b: Float, _ t: Float) -> Float { a + (b - a) * t }
         let side = SIMD3<Float>(1, 0, 0)
-
-        // Head tube, tapered 1⅛" → 1½".
-        m.tube(slot: paint, path: RiderPath([B.p(0.3865, 0.840), B.p(0.4425, 0.656)]), along: 6, around: n, side: side,
-               exponent: 2.2, caps: true, uv: paintUV(.badge)) { t in SIMD2(lerp(0.0215, 0.0275, t), lerp(0.024, 0.031, t)) }
-        // Top tube, gently sloping.
-        m.tube(slot: paint, path: RiderPath([B.p(-0.152, 0.772), B.p(0.12, 0.793), B.p(0.392, 0.810)]), along: 12, around: n,
-               side: side, exponent: 2.4, uv: paintUV(.plain)) { t in SIMD2(lerp(0.0195, 0.0215, t), lerp(0.0170, 0.0215, t)) }
-        // Down tube.
-        m.tube(slot: paint, path: RiderPath([B.p(0.010, 0.282), B.p(0.437, 0.690)]), along: 12, around: n, side: side,
-               exponent: 2.6, uv: paintUV(.band)) { t in SIMD2(lerp(0.031, 0.025, t), lerp(0.025, 0.028, t)) }
-        // Seat tube.
-        m.tube(slot: paint, path: RiderPath([B.seatTube(0.0), B.seatTube(0.545)]), along: 10, around: n, side: side,
-               exponent: 2.2, caps: true, uv: paintUV(.plain)) { t in SIMD2(lerp(0.024, 0.0175, t), lerp(0.027, 0.0195, t)) }
-        // Bottom-bracket shell.
-        m.tube(slot: paint, path: RiderPath([B.p(0, B.bbHeight, -0.043), B.p(0, B.bbHeight, 0.043)]), along: 2, around: n,
-               side: SIMD3(0, 1, 0), caps: true, uv: paintUV(.plain)) { _ in SIMD2(0.0235, 0.0235) }
-        for sx: Float in [-1, 1] {
-            // Dropped seat stays and chainstays.
-            m.tube(slot: paint, path: RiderPath([B.p(-0.392, 0.352, sx * 0.064), B.p(-0.262, 0.530, sx * 0.055), B.p(-0.130, 0.700, sx * 0.018)]),
-                   along: 12, around: n, side: side, uv: paintUV(.fade)) { t in SIMD2(lerp(0.0075, 0.0095, t), lerp(0.0090, 0.0120, t)) }
-            m.tube(slot: paint, path: RiderPath([B.p(-0.394, 0.333, sx * 0.064), B.p(-0.210, 0.300, sx * 0.068), B.p(-0.030, 0.262, sx * 0.037)]),
-                   along: 12, around: n, side: side, uv: paintUV(.plain)) { t in SIMD2(lerp(0.0095, 0.0150, t), lerp(0.0110, 0.0220, t)) }
-            // Rear dropout.
-            m.tube(slot: paint, path: RiderPath([B.p(-0.408, 0.322, sx * 0.066), B.p(-0.390, 0.358, sx * 0.065)]), along: 3, around: 8,
-                   side: side, exponent: 3, caps: true, uv: paintUV(.plain)) { _ in SIMD2(0.0055, 0.016) }
-            // Fork blade and front dropout.
-            m.tube(slot: paint, path: RiderPath([B.p(0.442, 0.668, sx * 0.043), B.p(0.520, 0.500, sx * 0.052), B.p(0.5915, 0.330, sx * 0.057)]),
-                   along: 12, around: n, side: side, caps: true, uv: paintUV(.fade)) { t in SIMD2(lerp(0.0125, 0.0080, t), lerp(0.0230, 0.0130, t)) }
-        }
-        // Fork crown.
-        m.tube(slot: paint, path: RiderPath([B.p(0.443, 0.665, -0.050), B.p(0.443, 0.665, 0.050)]), along: 4, around: n,
-               side: SIMD3(0, 1, 0), exponent: 2.4, caps: true, uv: paintUV(.fade)) { _ in SIMD2(0.020, 0.028) }
 
         // Thru-axles (fixed; the hubs turn on them).
         m.tube(slot: alloy, path: RiderPath([B.p(B.rearAxleF, 0.335, -0.080), B.p(B.rearAxleF, 0.335, 0.079)]), along: 1, around: 10,
@@ -114,53 +78,21 @@ enum RiderBikeMeshes {
         m.tube(slot: alloy, path: RiderPath([B.p(B.frontAxleF, 0.335, -0.066), B.p(B.frontAxleF, 0.335, 0.064)]), along: 1, around: 10,
                side: SIMD3(0, 1, 0), caps: true) { _ in SIMD2(0.0075, 0.0075) }
 
-        // Seatpost, clamp and saddle.
+        // Seatpost, clamp and rails.
         m.tube(slot: carbon, path: RiderPath([B.seatTube(0.48), B.seatTube(0.705)]), along: 3, around: n, side: side, caps: true) { _ in
             SIMD2(0.0136, 0.0136)
         }
         m.tube(slot: alloy, path: RiderPath([B.seatTube(0.712, -0.022), B.seatTube(0.712, 0.022)]), along: 1, around: 10,
                side: SIMD3(0, 1, 0), caps: true) { _ in SIMD2(0.010, 0.016) }
-        saddle(&m, slot: carbon, around: n)
         for sx: Float in [-1, 1] {
             m.tube(slot: steel, path: RiderPath([B.p(-0.095, 0.956, sx * 0.010), B.p(-0.150, 0.942, sx * 0.022),
                                                  B.p(-0.270, 0.946, sx * 0.030), B.p(-0.300, 0.962, sx * 0.036)]),
                    along: 10, around: 6, side: side) { _ in SIMD2(0.0035, 0.0035) }
         }
 
-        // Steerer spacers, stem, bar.
+        // Steerer spacers.
         m.tube(slot: carbon, path: RiderPath([B.steerer(-0.004), B.steerer(0.022)]), along: 1, around: n, side: side, caps: true) { _ in
             SIMD2(0.0195, 0.0195)
-        }
-        m.tube(slot: carbon, path: RiderPath([B.steerer(0.021), B.steerer(0.066)]), along: 2, around: n, side: side, exponent: 2.6, caps: true) { _ in
-            SIMD2(0.0205, 0.0215)
-        }
-        m.tube(slot: carbon, path: RiderPath([B.steerer(0.044), B.p(0.486, 0.891)]), along: 4, around: n, side: side, exponent: 3, caps: true) { t in
-            SIMD2(0.0175, lerp(0.0195, 0.0175, t))
-        }
-        m.tube(slot: carbon, path: RiderPath([B.p(0.487, 0.891, -0.024), B.p(0.487, 0.891, 0.024)]), along: 2, around: n,
-               side: SIMD3(0, 1, 0), exponent: 2.6, caps: true) { _ in SIMD2(0.0215, 0.020) }
-        m.tube(slot: carbon, path: RiderPath([B.p(0.485, 0.892, -0.080), B.p(0.485, 0.892, 0.080)]), along: 6, around: n,
-               side: SIMD3(0, 1, 0), caps: true) { t in
-            let e = abs(t - 0.5) * 2
-            let r = lerp(0.0159, 0.0130, RiderMath.smoothstep(0.3, 1, e))
-            return SIMD2(r, r)
-        }
-        for sx: Float in [-1, 1] {
-            let bar = RiderPath([
-                B.p(0.485, 0.892, sx * 0.075), B.p(0.486, 0.892, sx * 0.150), B.p(0.490, 0.892, sx * 0.188),
-                B.p(0.506, 0.890, sx * 0.205), B.p(0.530, 0.886, sx * 0.212), B.p(0.552, 0.874, sx * 0.214),
-                B.p(0.566, 0.848, sx * 0.216), B.p(0.562, 0.806, sx * 0.218), B.p(0.544, 0.779, sx * 0.219),
-                B.p(0.512, 0.768, sx * 0.220), B.p(0.452, 0.770, sx * 0.221),
-            ])
-            m.tube(slot: rubber, path: bar, along: 40, around: n, side: SIMD3(-sx * 0.3, 1, 0.6), caps: true) { _ in SIMD2(0.0136, 0.0136) }
-            hood(&m, slot: rubber, sx: sx, around: n)
-            // Brake lever blade, in front of the drop.
-            m.tube(slot: carbon, path: RiderPath([B.p(0.610, 0.885, sx * 0.212), B.p(0.618, 0.848, sx * 0.214),
-                                                  B.p(0.608, 0.800, sx * 0.216), B.p(0.588, 0.768, sx * 0.217), B.p(0.570, 0.753, sx * 0.218)]),
-                   along: 14, around: 8, side: side, exponent: 3, caps: true) { t in SIMD2(lerp(0.010, 0.006, t), lerp(0.008, 0.005, t)) }
-            // Hands on the hoods.
-            let hand = RiderBodyMeshes.hand(wrist: B.wrist(sx), hoodTop: B.hoodTop(sx), side: sx, wristRadius: body.wristRadius, bodyDetail)
-            m.append(hand, slotMap: [Slot.glove.rawValue])
         }
 
         // Disc calipers.
@@ -198,7 +130,7 @@ enum RiderBikeMeshes {
         }
         for c in [upperPulley, lowerPulley] {
             var pulley = RiderMesh()
-            pulley.latheX(along: 6, around: 20) { t in
+            pulley.latheX(along: 8, around: 20, orientation: .flipped) { t in
                 let a = t * 2 * .pi
                 return SIMD2(0.0035 * cos(a), 0.0185 + 0.0025 * sin(a))
             }
@@ -207,15 +139,11 @@ enum RiderBikeMeshes {
             m.append(pulley, transform: RiderMath.translation(c), slotMap: [Slot.carbon.rawValue])
         }
 
-        // Bottle and cage on the down tube.
+        // The bottle's cage on the down tube.
         let dtDir = normalize(B.p(0.437, 0.690) - B.p(0.010, 0.282))
         let dtUp = normalize(cross(dtDir, SIMD3(1, 0, 0)))
         let normal = dtUp.y > 0 ? dtUp : -dtUp
         let bottleMid = B.p(0.010, 0.282) + dtDir * 0.255 + normal * 0.066
-        let bottle = RiderPath([bottleMid - dtDir * 0.105, bottleMid + dtDir * 0.105])
-        let bp = RiderProfile([[0, 0.031], [0.04, 0.036], [0.38, 0.0335], [0.62, 0.036], [0.80, 0.036], [0.90, 0.026], [0.94, 0.018], [1, 0.017]])
-        m.tube(slot: Slot.bottle.rawValue, path: bottle, along: 18, around: n + 6, side: side, caps: true,
-               uv: { t, th in SIMD2(th / (2 * .pi), t) }) { t in SIMD2(bp(t, 0), bp(t, 0)) }
         for sx: Float in [-1, 1] {
             let off = SIMD3<Float>(sx * 0.0352, 0, 0) - normal * 0.006
             m.tube(slot: carbon, path: RiderPath([bottleMid - dtDir * 0.105 + off, bottleMid - dtDir * 0.045 + off, bottleMid + dtDir * 0.005 + off]),
@@ -227,43 +155,18 @@ enum RiderBikeMeshes {
         return m
     }
 
-    private static func saddle(_ m: inout RiderMesh, slot: Int, around: Int) {
-        let prof = RiderProfile([
-            [0.060, 0.012, 0.010], [0.080, 0.018, 0.013], [0.120, 0.021, 0.015], [0.160, 0.029, 0.016],
-            [0.200, 0.046, 0.017], [0.240, 0.062, 0.018], [0.280, 0.070, 0.018], [0.310, 0.068, 0.017], [0.330, 0.058, 0.015],
-        ])
-        let top = B.saddleTop.y
-        RiderBodyMeshes.domedLoft(&m, slot: slot, span: 0.06...0.33, domeStart: 0.008, domeEnd: 0.008, rings: 30, around: around + 6,
-                                  exponent: 2.6,
-                                  section: { w in
-                                      let f = -w
-                                      let uTop = top + max(0, -0.21 - f) * 0.075 - max(0, f + 0.21) * 0.035
-                                      let b = prof(w, 1)
-                                      return RiderBodyMeshes.Section(a: prof(w, 0), bNeg: b, bPos: b, cx: 0, cy: uTop - b)
-                                  },
-                                  place: { w, x, y in SIMD3(x, y, B.zBB + w) })
-    }
-
-    private static func hood(_ m: inout RiderMesh, slot: Int, sx: Float, around: Int) {
-        let prof = RiderProfile([[0.530, 0.0150, 0.896, 0.017], [0.570, 0.0158, 0.900, 0.017], [0.600, 0.0160, 0.905, 0.020], [0.622, 0.0150, 0.901, 0.022]])
-        RiderBodyMeshes.domedLoft(&m, slot: slot, span: 0.530...0.622, domeStart: 0.008, domeEnd: 0.010, rings: 14, around: around,
-                                  exponent: 2.4,
-                                  section: { f in
-                                      RiderBodyMeshes.Section(a: prof(f, 0), bNeg: prof(f, 2), bPos: prof(f, 2), cx: sx * 0.212, cy: prof(f, 1))
-                                  },
-                                  place: { f, x, y in SIMD3(x, y, B.zBB - f) })
-    }
-
     // MARK: Wheels (axle at the origin, turning about x)
 
-    enum WheelSlot: Int, CaseIterable { case tyre, rim, alloy, steel }
+    enum WheelSlot: Int, CaseIterable { case tyre, rim, alloy, steel, rotor }
 
     static func wheel(rear: Bool, _ d: Detail) -> RiderMesh {
         var m = RiderMesh(slots: WheelSlot.allCases.count)
         let tyre = WheelSlot.tyre.rawValue, rim = WheelSlot.rim.rawValue, alloy = WheelSlot.alloy.rawValue, steel = WheelSlot.steel.rawValue
-        let n = d.wheelAround
+        let rotor = WheelSlot.rotor.rawValue, n = d.wheelAround
         // 28 mm tyre with tan sidewalls; outer radius 0.335.
-        m.latheX(slot: tyre, along: 14, around: n, uv: { t, th in SIMD2(th / (2 * .pi), t) }) { t in
+        // (Tyre and rim share a sheet, a quarter of the way round: bike.py `hoops`. Which way a ring like these faces has to be said:
+        // `.auto` looks from the axle, where its inside and outside weigh the same.)
+        m.latheX(slot: tyre, along: 20, around: n, orientation: .flipped, uv: { t, th in SIMD2(th * 2 / .pi, t * 0.5) }) { t in
             let a = t * 2 * .pi
             return SIMD2(0.0142 * cos(a), 0.3215 + 0.0135 * sin(a))
         }
@@ -274,7 +177,7 @@ enum RiderBikeMeshes {
             SIMD3(-0.0098, 0.2700, 0), SIMD3(-0.0128, 0.2780, 0), SIMD3(-0.0136, 0.2900, 0), SIMD3(-0.0128, 0.3030, 0),
             SIMD3(-0.0110, 0.3120, 0), SIMD3(-0.0060, 0.3100, 0), SIMD3(0.0, 0.3090, 0), SIMD3(0.0060, 0.3100, 0),
         ], closed: true)
-        m.latheX(slot: rim, along: 24, around: n) { t in
+        m.latheX(slot: rim, along: 28, around: n, orientation: .natural, uv: { t, th in SIMD2(th * 2 / .pi, 0.5 + t * 0.5) }) { t in
             let p = rimProfile.point(t)
             return SIMD2(p.x, p.y)
         }
@@ -289,13 +192,16 @@ enum RiderBikeMeshes {
             let p = hub.point(t)
             return SIMD2(p.x, p.y)
         }
-        // Disc rotor on the left: steel braking ring on an alloy carrier.
+        // Disc rotor on the left (its holes and arms are painted: `RiderMaterials.rotor`).
         let rotorX: Float = rear ? -0.050 : -0.046
-        let rOut: Float = rear ? 0.070 : 0.080, rIn: Float = rOut - 0.015
+        let rOut: Float = rear ? 0.070 : 0.080
         for (x, f) in [(rotorX - 0.0009, Float(-1)), (rotorX + 0.0009, Float(1))] {
-            m.annulusX(slot: steel, x: x, inner: rIn, outer: rOut, around: 48, facing: f)
-            m.annulusX(slot: alloy, x: x + f * 0.0004, inner: 0.016, outer: rIn + 0.002, around: 24, facing: f)
+            m.discX(slot: rotor, x: x, inner: 0.016, outer: rOut, around: 48, facing: f)
         }
+        // Lockring, and the valve.
+        m.latheX(slot: alloy, along: 3, around: 20) { t in SIMD2(rotorX - 0.0050 + 0.0050 * t, 0.0195 - 0.0025 * abs(t * 2 - 1)) }
+        m.tube(slot: alloy, path: RiderPath([SIMD3(0, 0.267 * cos(0.13), 0.267 * sin(0.13)), SIMD3(0, 0.226 * cos(0.13), 0.226 * sin(0.13))]), along: 2,
+               around: 8, caps: true) { t in SIMD2(repeating: t > 0.75 ? 0.0020 : 0.0030) }
         m.latheX(slot: steel, along: 1, around: 48, orientation: .auto) { t in SIMD2(rotorX - 0.0009 + 0.0018 * t, rOut) }
         if rear {
             // Cassette, 11–34, largest cog inboard.
@@ -303,11 +209,16 @@ enum RiderBikeMeshes {
             let step = max(1, teeth.count / d.cogs)
             for i in stride(from: 0, to: teeth.count, by: step) {
                 let r = teeth[i] * 0.0127 / (2 * .pi) + 0.0030
-                let x = 0.0190 + Float(i) * 0.0037
-                m.annulusX(slot: steel, x: x - 0.0008, inner: 0.017, outer: r, around: 36, facing: -1)
-                m.annulusX(slot: steel, x: x + 0.0008, inner: 0.017, outer: r, around: 36, facing: 1)
-                m.latheX(slot: steel, along: 1, around: 36) { t in SIMD2(x - 0.0008 + 0.0016 * t, r) }
+                let x = 0.0190 + Float(i) * 0.0037, count = teeth[i]
+                // Each a toothed ring no deeper than the next one leaves in sight.
+                let next = i + step < teeth.count ? teeth[i + step] * 0.0127 / (2 * .pi) - 0.006 : 0.0165
+                m.ringX(slot: steel, inner: max(next - 0.004, 0.0165), outer: { th in
+                    let ph = th * count / (2 * .pi), f = abs(ph - floor(ph) - 0.5) * 2
+                    return r - 0.0050 + 0.0050 * (1 - RiderMath.smoothstep(0.25, 0.9, f))
+                }, samples: Int(count) * max(d.teethSamples - 1, 2), x0: x - 0.0008, x1: x + 0.0008)
             }
+            // The carrier behind the big cogs.
+            m.annulusX(slot: alloy, x: 0.0176, inner: 0.0165, outer: 0.052, around: 24, facing: -1)
             m.latheX(slot: alloy, along: 1, around: 24) { t in SIMD2(0.017 + 0.050 * t, 0.0168) }
         }
         return m
@@ -361,16 +272,27 @@ enum RiderBikeMeshes {
             let c = cos(angle), s = sin(angle)
             return pts.map { SIMD2($0.x * c - $0.y * s, $0.x * s + $0.y * c) }
         }
-        // Arms: outline in (y, z); right arm along +y, left along −y.
-        m.extrudeX(slot: arms, outline: hull(length: L, r0: 0.021, r1: 0.0125, angle: 0), x0: 0.060, x1: 0.074, shear: 0.008 / L)
-        m.extrudeX(slot: arms, outline: hull(length: L, r0: 0.021, r1: 0.0125, angle: .pi), x0: -0.074, x1: -0.060, shear: 0.008 / L)
+        // Arms, hollow-forged: rounded in section and at both ends; right along +y, left along −y.
+        for sx: Float in [1, -1] {
+            let end0: Float = 0.0205, end1: Float = 0.0135, span = L + end0 + end1
+            func y(_ t: Float) -> Float { -end0 + span * t }
+            m.tube(slot: arms, path: RiderPath([SIMD3(sx * 0.0665, -sx * end0, 0), SIMD3(sx * 0.0670, sx * L * 0.35, 0), SIMD3(sx * 0.0745, sx * (L + end1), 0)]),
+                   along: 34, around: d.around + 4, side: SIMD3(0, 0, 1), exponent: 2.8, caps: true) { t in
+                let v = y(t), r = RiderMath.mix(0.0205, 0.0130, RiderMath.smoothstep(0, 0.75, v / L)) * (1 - 0.10 * sin(min(max(v / L, 0), 1) * .pi))
+                let e = v < 0 ? sqrt(max(1 - v * v / (end0 * end0), 0.004)) : v > L ? sqrt(max(1 - (v - L) * (v - L) / (end1 * end1), 0.004)) : 1
+                return SIMD2(r * e, RiderMath.mix(0.0085, 0.0066, t) * (0.45 + 0.55 * e))
+            }
+            m.tube(slot: rings, path: RiderPath([SIMD3(sx * 0.0735, 0, 0), SIMD3(sx * 0.0762, 0, 0)]), along: 1, around: 16, side: SIMD3(0, 1, 0), caps: true) { _ in SIMD2(0.0095, 0.0095) }
+        }
         // Spindle and the four-arm spider.
         m.tube(slot: arms, path: RiderPath([SIMD3(-0.072, 0, 0), SIMD3(0.072, 0, 0)]), along: 1, around: 14, side: SIMD3(0, 1, 0), caps: true) { _ in
             SIMD2(0.0125, 0.0125)
         }
         for k in 0..<4 {
             let ang = Float.pi / 4 + Float(k) * .pi / 2
-            m.extrudeX(slot: arms, outline: hull(length: 0.090, r0: 0.017, r1: 0.008, angle: ang, samples: 6), x0: 0.049, x1: 0.056)
+            m.extrudeX(slot: arms, outline: hull(length: 0.090, r0: 0.017, r1: 0.008, angle: ang, samples: 6), x0: 0.0510, x1: 0.0560)
+            let c = SIMD3<Float>(0, 0.0905 * cos(ang), 0.0905 * sin(ang))
+            m.tube(slot: rings, path: RiderPath([c + SIMD3(0.0555, 0, 0), c + SIMD3(0.0576, 0, 0)]), along: 1, around: 12, side: SIMD3(0, 1, 0), caps: true) { _ in SIMD2(0.0050, 0.0050) }
         }
         // Chainrings, 50/34.
         func teeth(_ count: Float, root: Float, tip: Float) -> (Float) -> Float {
@@ -395,11 +317,11 @@ enum RiderBikeMeshes {
         m.tube(slot: PedalSlot.spindle.rawValue, path: RiderPath([SIMD3(-0.040, 0, 0), SIMD3(0.014, 0, 0)]), along: 1, around: 10,
                side: SIMD3(0, 1, 0), caps: true) { _ in SIMD2(0.0075, 0.0075) }
         let prof = RiderProfile([[-0.032, 0.029, 0.002, -0.012], [0.0, 0.031, 0.002, -0.011], [0.030, 0.025, 0.001, -0.008], [0.044, 0.016, 0.000, -0.006]])
-        RiderBodyMeshes.domedLoft(&m, slot: PedalSlot.body.rawValue, span: -0.032...0.044, domeStart: 0.006, domeEnd: 0.006, rings: 10,
+        RiderLoft.domedLoft(&m, slot: PedalSlot.body.rawValue, span: -0.032...0.044, domeStart: 0.006, domeEnd: 0.006, rings: 10,
                                   around: d.around, exponent: 3,
                                   section: { w in
                                       let top = prof(w, 1), bottom = prof(w, 2)
-                                      return RiderBodyMeshes.Section(a: prof(w, 0), bNeg: (top - bottom) / 2, bPos: (top - bottom) / 2,
+                                      return RiderLoft.Section(a: prof(w, 0), bNeg: (top - bottom) / 2, bPos: (top - bottom) / 2,
                                                                      cx: 0.002, cy: (top + bottom) / 2)
                                   },
                                   place: { w, x, y in SIMD3(x, y, -w) })

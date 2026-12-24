@@ -68,83 +68,51 @@ enum RiderTexture {
 
 /// Every material the rider and bike use, created once and shared.
 final class RiderMaterials {
-    let paint: SCNMaterial
+    /// The frame's lacquer, and what is soft or printed (tape, hoods, saddle,
+    /// bottle): both from one sheet (bike.py).
+    let paint, soft: SCNMaterial
     let carbon: SCNMaterial
-    let rubber: SCNMaterial
     let alloy: SCNMaterial
     let steel: SCNMaterial
     let chain: SCNMaterial
-    let glove: SCNMaterial
-    let bottle: SCNMaterial
+    let rotor: SCNMaterial
     let tyre: SCNMaterial
     let rim: SCNMaterial
     let spokes: SCNMaterial
     let spokeBlur: SCNMaterial
 
-    let jersey: SCNMaterial
-    let bib: SCNMaterial
-    let thigh: SCNMaterial
-    let shank: SCNMaterial
-    let sleeve: SCNMaterial
-    let skin: SCNMaterial
-    let head: SCNMaterial
-    let shoe: SCNMaterial
-    let helmet: SCNMaterial
-    let lens: SCNMaterial
-    let frameBlack: SCNMaterial
+    /// His kit, skin and hard gear (one printed sheet each), what is black on
+    /// him (straps, soles, the helmet's inside) and the lens.
+    let kit, skin, gear, trim, lens: SCNMaterial
+    /// His jacket and its inside, on the courses where he puts one on.
+    let jacket, lining: SCNMaterial?
 
     /// Every material above, each carrying `skySurface`.
     var all: [SCNMaterial] {
-        [paint, carbon, rubber, alloy, steel, chain, glove, bottle, tyre, rim, spokes, spokeBlur,
-         jersey, bib, thigh, shank, sleeve, skin, head, shoe, helmet, lens, frameBlack]
+        [paint, soft, carbon, alloy, steel, chain, rotor, tyre, rim, spokes, spokeBlur, kit, skin, gear, trim, lens] + [jacket, lining].compactMap { $0 }
     }
 
     /// The rider's share of the sky light (`RiderRig.setSkyVisibility`):
     /// the image-based light only, so the sun and its shadows are kept.
     /// `riderSky` is 1 in the open; an unset float would read 0 and black
-    /// out the ambient.
+    /// out the ambient. `riderSheen`: cloth and skin catch light at a
+    /// glancing angle, on the fine hairs a smooth surface hasn't got (0 for
+    /// everything hard).
     static let skySurface = """
     #pragma arguments
     float riderSky;
+    float riderSheen;
     #pragma body
+    \(skyBody)
+    """
+    /// The same lines for the worlds' own version of it (`AlpsShaders.riderSurface`).
+    static let skyBody = """
     _surface.ambientOcclusion *= riderSky;
+    float rG = 1.0 - saturate(dot(_surface.normal, _surface.view));
+    _surface.diffuse.rgb += riderSheen * rG * rG * rG * (0.10 + _surface.diffuse.rgb);
     """
 
-    /// Signed distance (metres) to a 7 cm "CJ" monogram centred on `p`
-    /// (x right, y up as seen by the viewer).
-    static func monogram(_ p: SIMD2<Float>) -> Float {
-        let w: Float = 0.0055
-        func segment(_ a: SIMD2<Float>, _ b: SIMD2<Float>) -> Float {
-            let ab = b - a
-            let t = min(max(dot(p - a, ab) / dot(ab, ab), 0), 1)
-            return length(p - (a + ab * t))
-        }
-        // C: a ring open on the right.
-        let c = SIMD2<Float>(-0.024, 0), r: Float = 0.028, gap: Float = 0.75
-        let dc = p - c
-        var dC = abs(length(dc) - r)
-        if abs(atan2(dc.y, dc.x)) < gap {
-            let e1 = c + SIMD2(cos(gap), sin(gap)) * r, e2 = c + SIMD2(cos(gap), -sin(gap)) * r
-            dC = min(length(p - e1), length(p - e2))
-        }
-        // J: a stem ending in a hook.
-        let jx: Float = 0.034, top: Float = 0.030, hookY: Float = -0.012, hr: Float = 0.016
-        let dStem = segment(SIMD2(jx, top), SIMD2(jx, hookY))
-        let hc = SIMD2<Float>(jx - hr, hookY)
-        let dh = p - hc
-        let dHook = dh.y <= 0 ? abs(length(dh) - hr) : min(length(p - SIMD2(jx, hookY)), length(p - SIMD2(jx - 2 * hr, hookY)))
-        return min(dC, dStem, dHook) - w
-    }
-
-    /// Paint atlas regions (u ranges) for the frame tubes.
-    enum PaintRegion: Int { case plain = 0, fade, band, badge }
-
-    static func paintUV(_ region: PaintRegion, _ th: Float, _ t: Float) -> SIMD2<Float> {
-        let u0 = Float(region.rawValue) * 0.25
-        return SIMD2(u0 + 0.03 + 0.19 * (th / (2 * .pi)), t)
-    }
-
-    init(quality: GraphicsQuality, layout: RiderBodyLayout) {
+    init(quality: GraphicsQuality, jacket wantsJacket: Bool = false) {
         let texScale = quality == .battery ? 1 : 2
 
         func pbr(_ color: Any, metal: Float, rough: Float, name: String) -> SCNMaterial {
@@ -162,40 +130,11 @@ final class RiderMaterials {
 
         let P = RiderPalette.self
 
-        // Frame paint atlas: plain midnight, fork fade, down-tube band, head-tube badge.
-        let paintImg = RiderTexture.image(64 * texScale, 128 * texScale) { u, v in
-            let base = simd_mix(P.midnight, P.navy, SIMD3(repeating: 0.35))
-            let region = Int(u * 4)
-            let lu = (u * 4 - Float(region) - 0.15) / 0.7
-            switch region {
-            case 1:
-                let w = RiderMath.smoothstep(0.35, 0.95, v)
-                return RiderTexture.rgb(simd_mix(base, P.warm(0.2 + 0.8 * v), SIMD3(repeating: w)))
-            case 2:
-                let d = abs(v - 0.55)
-                if d < 0.20 {
-                    let edge = abs(d - 0.20) < 0.012
-                    return RiderTexture.rgb(edge ? P.accent : P.warm((v - 0.35) / 0.4))
-                }
-                return RiderTexture.rgb(base)
-            case 3:
-                let front = abs(lu - 0.75) < 0.12 && abs(v - 0.5) < 0.18
-                return RiderTexture.rgb(front ? P.warm((v - 0.32) / 0.36) : base)
-            default:
-                return RiderTexture.rgb(base)
-            }
-        }
-        paint = pbr(paintImg as Any, metal: 0.45, rough: 0.32, name: "rider.paint")
-        paint.clearCoat.contents = NSNumber(value: 1.0)
-        paint.clearCoatRoughness.contents = NSNumber(value: 0.06)
-
         carbon = pbr(P.cg(SIMD3(0.045, 0.047, 0.052)), metal: 0.1, rough: 0.32, name: "rider.carbon")
         carbon.clearCoat.contents = NSNumber(value: 0.6)
         carbon.clearCoatRoughness.contents = NSNumber(value: 0.15)
-        rubber = pbr(P.cg(SIMD3(0.03, 0.03, 0.032)), metal: 0, rough: 0.82, name: "rider.rubber")
         alloy = pbr(P.cg(SIMD3(0.20, 0.21, 0.23)), metal: 0.85, rough: 0.33, name: "rider.alloy")
         steel = pbr(P.cg(SIMD3(0.62, 0.63, 0.65)), metal: 1.0, rough: 0.28, name: "rider.steel")
-        frameBlack = pbr(P.cg(SIMD3(0.02, 0.02, 0.025)), metal: 0.2, rough: 0.25, name: "rider.frameBlack")
 
         let chainImg = RiderTexture.image(16, 32) { u, v in
             // One 25.4 mm pitch: outer plate, roller, inner plate, roller.
@@ -208,29 +147,30 @@ final class RiderMaterials {
         chain = pbr(chainImg as Any, metal: 0.85, rough: 0.45, name: "rider.chain")
         chain.diffuse.wrapT = .repeat
 
-        glove = pbr(P.cg(simd_mix(P.midnight, P.ink, SIMD3(repeating: 0.5))), metal: 0, rough: 0.7, name: "rider.glove")
-
-        let bottleImg = RiderTexture.image(8, 64) { _, v in
-            if v > 0.86 { return RiderTexture.rgb(SIMD3(0.06, 0.06, 0.07)) }      // cap
-            if abs(v - 0.45) < 0.12 { return RiderTexture.rgb(P.warm((v - 0.33) / 0.24)) }
-            return RiderTexture.rgb(P.white)
+        // A brake disc: a brushed steel ring full of slots on six arms (the rest is as dark as a gap).
+        let rotorImg = RiderTexture.image(128 * texScale, 128 * texScale) { u, v in
+            let q = SIMD2(u - 0.5, v - 0.5) * 2, r = length(q), a = atan2(q.y, q.x)
+            let gap = SIMD3<Float>(repeating: 0.03)
+            if r > 0.79 {
+                let turn = a * 18 / (2 * .pi) + (r - 0.89) * 5, f = abs(turn - floor(turn) - 0.5)
+                if f < 0.17, abs(r - 0.89) < 0.055 { return RiderTexture.rgb(gap) }
+                return RiderTexture.rgb(SIMD3(repeating: 0.66 + 0.05 * sin(r * 420)))
+            }
+            let arm = a * 6 / (2 * .pi) + (r - 0.5) * 0.55, f = abs(arm - floor(arm) - 0.5) * 2 * .pi / 6 * r
+            if f < 0.055 || r < 0.36 { return RiderTexture.rgb(SIMD3(0.17, 0.17, 0.18)) }
+            return RiderTexture.rgb(gap)
         }
-        bottle = pbr(bottleImg as Any, metal: 0, rough: 0.45, name: "rider.bottle")
+        rotor = pbr(rotorImg as Any, metal: 0.9, rough: 0.34, name: "rider.rotor")
+        rotor.diffuse.maxAnisotropy = 4
 
-        // Tyre section: v runs once around the casing, 0.25 = tread.
-        let tyreImg = RiderTexture.image(4, 128) { _, v in
-            let d = abs(v - 0.25)
-            if d < 0.105 { return RiderTexture.rgb(SIMD3(0.035, 0.035, 0.037)) }
-            if d < 0.115 { return RiderTexture.rgb(SIMD3(0.02, 0.02, 0.02)) }
-            if d > 0.40 { return RiderTexture.rgb(SIMD3(0.03, 0.03, 0.03)) }
-            return RiderTexture.rgb(P.tan)
-        }
-        tyre = pbr(tyreImg as Any, metal: 0, rough: 0.78, name: "rider.tyre")
-        tyre.diffuse.wrapT = .repeat
+        // Tyre and rim: one sheet, a quarter of the way round.
+        let hoops: Any = RiderModel.sheet("tyre_color", limit: quality == .battery ? 512 : 1024) as Any? ?? P.cg(SIMD3(0.05, 0.05, 0.05))
+        tyre = pbr(hoops, metal: 0, rough: 0.72, name: "rider.tyre")
+        tyre.diffuse.maxAnisotropy = 4
 
-        rim = pbr(P.cg(SIMD3(0.035, 0.036, 0.04)), metal: 0.15, rough: 0.28, name: "rider.rim")
-        rim.clearCoat.contents = NSNumber(value: 0.8)
-        rim.clearCoatRoughness.contents = NSNumber(value: 0.1)
+        rim = pbr(hoops, metal: 0.1, rough: 0.38, name: "rider.rim")
+        rim.clearCoat.contents = NSNumber(value: 0.5)
+        rim.clearCoatRoughness.contents = NSNumber(value: 0.18)
         spokes = pbr(P.cg(SIMD3(0.05, 0.05, 0.055)), metal: 0.7, rough: 0.35, name: "rider.spokes")
 
         // Spinning-spoke haze: denser toward the hub, where spokes converge.
@@ -249,153 +189,44 @@ final class RiderMaterials {
         spokeBlur.isDoubleSided = true
         spokeBlur.writesToDepthBuffer = false
 
-        // MARK: Kit
+        // MARK: The rider
 
-        let L = layout
-        let jerseyImg = RiderTexture.image(256 * texScale, 256 * texScale) { u, v in
-            // u: 0 right side, 0.25 back, 0.5 left, 0.75 front. v: 0 hem → 1 collar.
-            let side = min(abs(u - 0.0), abs(u - 1.0), abs(u - 0.5))
-            var c = side < 0.055 ? P.midnight : P.navy
-            if v > 0.965 { return RiderTexture.rgb(P.brandWarm3) }
-            if v > 0.60 && v < 0.80 {
-                c = P.warm(1 - (v - 0.60) / 0.20)
+        let limit = quality == .high ? 2048 : quality == .balanced ? 1536 : 1024
+        func sheet(_ name: String, rough: Float, sheen: Float, shade: Bool = true) -> SCNMaterial {
+            let m = pbr(RiderModel.sheet(name + "_color", limit: limit) as Any? ?? P.cg(P.navy), metal: 0, rough: rough, name: "rider." + name)
+            func map(_ slot: SCNMaterialProperty, _ image: CGImage?) {
+                guard let image else { return }
+                slot.contents = image; slot.mipFilter = .linear; slot.wrapS = .clamp; slot.wrapT = .clamp
             }
-            if abs(v - 0.565) < 0.008 { c = P.accent }
-            // Full-length zip on the front.
-            if abs(u - 0.75) < 0.0035 { c = SIMD3(0.75, 0.75, 0.78) }
-            // "CJ" between the shoulder blades, read from behind.
-            let lp = SIMD2((0.25 - u) * 0.86, (v - 0.47) * 0.56)
-            if abs(lp.x + 0.009) < 0.056 && abs(lp.y) < 0.042 {
-                let logo = Self.monogram(lp)
-                if logo < 0 { c = P.white } else if logo < 0.0025 { c = simd_mix(c, P.white, SIMD3(repeating: 0.5)) }
-            }
-            // Three rear pockets with a reflective hem.
-            if abs(u - 0.25) < 0.17 && v < 0.24 {
-                c = simd_mix(c, P.midnight, SIMD3(repeating: 0.55))
-                if abs(v - 0.235) < 0.006 { c = SIMD3(0.72, 0.72, 0.74) }
-                if abs(abs(u - 0.25) - 0.057) < 0.003 { c = P.ink }
-            }
-            return RiderTexture.rgb(c)
-        }
-        jersey = pbr(jerseyImg as Any, metal: 0, rough: 0.62, name: "rider.jersey")
-
-        let bibImg = RiderTexture.image(128, 64) { u, _ in
-            let side = min(abs(u - 0.0), abs(u - 1.0), abs(u - 0.5))
-            var c = side < 0.06 ? simd_mix(P.lycraBlack, P.midnight, SIMD3(repeating: 0.6)) : P.lycraBlack
-            // Flatlock seams down the centre back and front, and along the panels.
-            let seam = min(abs(u - 0.25), abs(u - 0.75), abs(side - 0.06))
-            if seam < 0.004 { c = c * 0.55 } else if seam < 0.009 { c = c * 1.35 }
-            return RiderTexture.rgb(c)
-        }
-        bib = pbr(bibImg as Any, metal: 0, rough: 0.56, name: "rider.bib")
-
-        // Banded limb textures: v is metres from the top of the proximal cap / total length.
-        // Matching roughness maps keep skin identical across segments, so
-        // the joints don't show seams.
-        func band(_ total: Float, _ f: @escaping (Float) -> (SIMD3<Float>, Float), name: String) -> SCNMaterial {
-            let color = RiderTexture.image(8, 256 * texScale) { _, v in RiderTexture.rgb(f(v * total).0) }
-            let rough = RiderTexture.image(8, 128) { _, v in
-                let r = f(v * total).1
-                return SIMD4(r, r, r, 1)
-            }
-            let m = pbr(color as Any, metal: 0, rough: 0.55, name: name)
-            m.roughness.contents = rough
-            m.roughness.wrapS = .repeat
+            map(m.normal, RiderModel.sheet(name + "_normal", limit: limit))
+            map(m.roughness, RiderModel.sheet(name + "_rough", limit: limit / 2))
+            if shade { map(m.ambientOcclusion, RiderModel.sheet(name + "_ao", limit: limit / 2)) }
+            m.diffuse.wrapS = .clamp
+            for slot in [m.diffuse, m.normal, m.roughness] { slot.maxAnisotropy = quality == .battery ? 2 : 8 }
+            m.setValue(NSNumber(value: sheen), forKey: "riderSheen")
             return m
         }
-        let skinRough: Float = 0.55
-        thigh = band(L.thighTotal, { s in
-            let end = L.thighShortsEnd
-            if s < end - 0.035 { return (P.lycraBlack, 0.56) }
-            if s < end {
-                // Leg gripper with a warm stripe.
-                if abs(s - (end - 0.0175)) < 0.005 { return (P.warm(0.5), 0.6) }
-                return (P.midnight, 0.6)
-            }
-            return (P.skin, skinRough)
-        }, name: "rider.thigh")
+        kit = sheet("kit", rough: 0.62, sheen: 0.55)
+        kit.isDoubleSided = false                                 // the hems are closed, and the inside costs a fifth more GPU time close up
+        skin = sheet("skin", rough: 0.5, sheen: 0.25)
+        gear = sheet("gear", rough: 0.32, sheen: 0, shade: false)
+        gear.clearCoat.contents = NSNumber(value: 0.8)
+        gear.clearCoatRoughness.contents = NSNumber(value: 0.08)
+        trim = pbr(P.cg(SIMD3(0.045, 0.046, 0.05)), metal: 0, rough: 0.6, name: "rider.trim")
+        lens = pbr(RiderModel.sheet("gear_color", limit: limit) as Any? ?? P.cg(P.brandWarm2), metal: 1, rough: 0.05, name: "rider.lens")
 
-        shank = band(L.shankTotal, { s in
-            let sockTop = L.shankSockTop
-            if s < sockTop { return (P.skin, skinRough) }
-            let d = s - sockTop
-            if d < 0.012 { return (P.white, 0.8) }
-            if d < 0.040 { return (P.warm((d - 0.012) / 0.028), 0.8) }
-            return (P.white, 0.8)
-        }, name: "rider.shank")
-
-        sleeve = band(L.upperArmTotal, { s in
-            let end = L.sleeveEnd
-            if s < end - 0.016 { return (P.navy, 0.62) }
-            if s < end { return (P.warm(1 - (s - (end - 0.016)) / 0.016), 0.62) }
-            return (P.skin, skinRough)
-        }, name: "rider.sleeve")
-
-        skin = pbr(P.cg(P.skin), metal: 0, rough: skinRough, name: "rider.skin")
-
-        let headImg = RiderTexture.image(128 * texScale, 128 * texScale) { u, v in
-            // u: 0.25 back, 0.75 face. v: 0 chin → 1 crown.
-            let back = cos((u - 0.25) * 2 * .pi)       // 1 at the back, −1 at the face
-            let hairline = 0.42 - 0.20 * back           // lower at the back
-            if v > hairline && back > -0.45 { return RiderTexture.rgb(P.hair) }
-            if v > 0.80 { return RiderTexture.rgb(P.hair) }
-            // Lips with a soft parting line, and a touch of colour on the cheeks.
-            let du = abs(u - 0.75)
-            let across = 1 - RiderMath.smoothstep(0.030, 0.062, du)
-            let lips = across * (1 - RiderMath.smoothstep(0.006, 0.026, abs(v - 0.19)))
-            let parting = across * (1 - RiderMath.smoothstep(0.0, 0.006, abs(v - 0.192)))
-            let cheeks = (1 - RiderMath.smoothstep(0.03, 0.07, abs(du - 0.10))) * (1 - RiderMath.smoothstep(0.03, 0.08, abs(v - 0.40)))
-            var c = simd_mix(P.skin, SIMD3(0.80, 0.47, 0.42), SIMD3(repeating: 0.25 * cheeks))
-            c = simd_mix(c, SIMD3(0.70, 0.43, 0.39), SIMD3(repeating: 0.55 * lips))
-            c *= 1 - 0.30 * parting
-            return RiderTexture.rgb(c)
+        paint = sheet("bike", rough: 0.3, sheen: 0, shade: false)
+        paint.name = "rider.paint"
+        paint.metalness.contents = NSNumber(value: 0.12)
+        paint.clearCoat.contents = NSNumber(value: 1.0)
+        paint.clearCoatRoughness.contents = NSNumber(value: 0.05)
+        soft = pbr(paint.diffuse.contents as Any, metal: 0, rough: 0.6, name: "rider.soft")
+        for (a, b) in [(soft.diffuse, paint.diffuse), (soft.normal, paint.normal), (soft.roughness, paint.roughness)] {
+            (a.contents, a.mipFilter, a.wrapS, a.wrapT, a.maxAnisotropy) = (b.contents, .linear, .clamp, .clamp, b.maxAnisotropy)
         }
-        head = pbr(headImg as Any, metal: 0, rough: skinRough, name: "rider.head")
 
-        // Shoe: v along heel → toe, u around the section (0.75 = sole).
-        let shoeImg = RiderTexture.image(128, 128) { u, v in
-            let sole = abs(u - 0.75) < 0.19
-            if sole { return RiderTexture.rgb(SIMD3(0.05, 0.05, 0.055)) }
-            let sideStripe = (abs(u - 0.0) < 0.05 || abs(u - 1.0) < 0.05 || abs(u - 0.5) < 0.05) && v > 0.25 && v < 0.62
-            if sideStripe { return RiderTexture.rgb(P.warm(v * 1.6 - 0.4)) }
-            return RiderTexture.rgb(P.white)
-        }
-        shoe = pbr(shoeImg as Any, metal: 0, rough: 0.35, name: "rider.shoe")
-        shoe.clearCoat.contents = NSNumber(value: 0.5)
-
-        // Helmet: u around (0.75 = front), v from crown (0) to rim (1).
-        let helmetImg = RiderTexture.image(256 * texScale, 128 * texScale) { u, v in
-            let p = SIMD2(u, v)
-            var vent = Float.greatestFiniteMagnitude
-            if v > 0.37 && v < 0.77 {
-                // Only the slots near this column can be within the outline width.
-                for k in 0..<5 where abs(u - 0.75 - (Float(k) - 2) * 0.042) < 0.03 {    // front slots
-                    let cu = 0.75 + (Float(k) - 2) * 0.042
-                    vent = min(vent, RiderTexture.roundBox(p, SIMD2(cu, 0.56), SIMD2(0.012, 0.17 - abs(Float(k) - 2) * 0.03), 0.01))
-                }
-                for k in 0..<4 where abs(u - 0.25 - (Float(k) - 1.5) * 0.05) < 0.03 {   // rear slots
-                    let cu = 0.25 + (Float(k) - 1.5) * 0.05
-                    vent = min(vent, RiderTexture.roundBox(p, SIMD2(cu, 0.62), SIMD2(0.014, 0.13), 0.012))
-                }
-                for k in 0..<2 where abs(u - (k == 0 ? 0.04 : 0.46)) < 0.08 {          // side slots
-                    let cu: Float = k == 0 ? 0.04 : 0.46
-                    vent = min(vent, RiderTexture.roundBox(p, SIMD2(cu, 0.55), SIMD2(0.06, 0.03), 0.02))
-                }
-            }
-            if vent < 0 { return RiderTexture.rgb(SIMD3(0.03, 0.03, 0.035)) }
-            if vent < 0.004 { return RiderTexture.rgb(SIMD3(0.55, 0.55, 0.56)) }
-            if v > 0.84 && v < 0.92 { return RiderTexture.rgb(P.warm(abs(u - 0.75) * 2)) }
-            if v >= 0.92 { return RiderTexture.rgb(P.ink) }
-            return RiderTexture.rgb(P.white)
-        }
-        helmet = pbr(helmetImg as Any, metal: 0, rough: 0.3, name: "rider.helmet")
-        helmet.clearCoat.contents = NSNumber(value: 1.0)
-        helmet.clearCoatRoughness.contents = NSNumber(value: 0.05)
-
-        let lensImg = RiderTexture.image(8, 64) { _, v in RiderTexture.rgb(P.warm(1 - v)) }
-        lens = pbr(lensImg as Any, metal: 0.9, rough: 0.08, name: "rider.lens")
-        lens.emission.contents = lensImg
-        lens.emission.intensity = 0.18
+        jacket = wantsJacket ? sheet("jacket", rough: 0.45, sheen: 0.30) : nil
+        lining = wantsJacket ? pbr(P.cg(SIMD3(0.23, 0.25, 0.30)), metal: 0, rough: 0.55, name: "rider.lining") : nil
 
         // Open sky until the ride says otherwise.
         for m in all {

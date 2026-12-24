@@ -3,8 +3,8 @@ import simd
 
 /// The rider and bike, posed on the road every frame.
 ///
-/// A procedural road cyclist (1.80 m, 75 kg) on a 56 cm road bike, built
-/// entirely in code at init. Each frame `update` turns the cranks and wheels,
+/// A road cyclist (1.80 m, 75 kg) modelled offline (`RiderModel`) on a 56 cm
+/// road bike built in code at init. Each frame `update` turns the cranks and wheels,
 /// picks a posture (seated, out of the saddle on steep ramps, or stopped with
 /// the left foot down) and solves two-bone IK so the cleats stay locked on
 /// the pedals and the hands on the hoods. Everything per frame is plain simd
@@ -15,7 +15,8 @@ final class RiderRig {
     /// first-person camera. Moves with the head.
     let eyeNode = SCNNode()
 
-    private let layout = RiderBodyLayout()
+    private let model: RiderModel?
+    private let layout: RiderBodyLayout
     /// Rolling resistance class per route surface index: 0 smooth … 1 cobbles.
     private let roughness: [Float]
 
@@ -32,10 +33,24 @@ final class RiderRig {
     let skyMaterials: [SCNMaterial]
     private var sky: Float = 1, appliedSky: Float = 1, firstSky = true
 
-    // Body segments, all direct children of `node` and posed in rig space.
-    private let pelvis: SCNNode, torso: SCNNode, neck: SCNNode, head: SCNNode
-    private let thighs: (r: SCNNode, l: SCNNode), shanks: (r: SCNNode, l: SCNNode), feet: (r: SCNNode, l: SCNNode)
-    private let upperArms: (r: SCNNode, l: SCNNode), forearms: (r: SCNNode, l: SCNNode)
+    /// His bones, in `RiderModel.Bone`'s order: straight under `node` and posed
+    /// in rig space, but for the fingers, which hang from their hand.
+    private let bones: [SCNNode]
+    /// What is drawn on them, and which of it goes with the head.
+    private var headParts: [SCNNode] = []
+    private var bodyParts: [String: SCNNode] = [:]
+    /// Each finger joint's place in its parent, and its turn there on the hood.
+    private let fingerPlace: [SIMD3<Float>], fingerTurn: [simd_quatf]
+    private var grips: (Float, Float) = (-1, -1)
+
+    /// The jacket (nil on courses where he never needs one), where along the
+    /// route he puts it on, and how far he is with it: seconds since he let
+    /// go of the bars, −1 with it still in his pocket.
+    private let jacket: RiderJacket?
+    private let jacketS: Double
+    private var dressing: Float = -1, lastS = 0.0, framesDrawn = 0
+    /// Whether he is putting it on now.
+    var isDressing: Bool { jacket.map { dressing >= 0 && dressing < $0.end } ?? false }
 
     // Motion state.
     private var crankAngle: Float = 0.9
@@ -61,16 +76,35 @@ final class RiderRig {
 
     /// `surfaceNames` maps `RoutePose.surfaceIndex` to a surface (the
     /// course's `surfaces` array); cobbles and setts shake the bike.
-    init(quality: GraphicsQuality, surfaceNames: [String] = ["asphalt", "cobbles"]) {
+    /// `jacketAt`: metres along the route where he puts his jacket on.
+    init(quality: GraphicsQuality, surfaceNames: [String] = ["asphalt", "cobbles"], jacketAt: Double? = nil) {
         roughness = surfaceNames.map { name in
             let n = name.lowercased()
             if n.contains("cobble") || n.contains("sett") || n.contains("pav") || n.contains("kassei") { return 1 }
             if n.contains("gravel") || n.contains("unpaved") || n.contains("dirt") { return 0.6 }
             return 0.07
         }
+        let model = RiderModel.load()
+        assert(model != nil, "cj_rider.bin is missing or does not match RiderModel.Bone")
+        self.model = model
+        layout = model.map(RiderBodyLayout.init) ?? RiderBodyLayout.none
+        bones = RiderModel.Bone.allCases.map { _ in SCNNode() }
+        var places = [SIMD3<Float>](), turns = [simd_quatf]()
+        if let bind = model?.bind {
+            for side in 0...1 {
+                for (k, i) in RiderModel.Bone.fingers(side).enumerated() {
+                    let m = (k % 3 == 0 ? bind[RiderModel.Bone.handR.rawValue + side] : bind[i - 1]).inverse * bind[i]
+                    places.append(m.columns.3.vec3); turns.append(simd_quatf(m))
+                }
+            }
+        }
+        (fingerPlace, fingerTurn) = (places, turns)
         node.name = "rider"
-        let mats = RiderMaterials(quality: quality, layout: layout)
-        let bd = RiderBodyMeshes.Detail(quality), kd = RiderBikeMeshes.Detail(quality)
+        jacket = jacketAt == nil ? nil : RiderJacket()
+        assert(jacketAt == nil || jacket != nil, "cj_rider_jacket.bin is missing or damaged")
+        jacketS = jacketAt ?? .infinity
+        let mats = RiderMaterials(quality: quality, jacket: jacket != nil)
+        let kd = RiderBikeMeshes.Detail(quality)
         chainMaterial = mats.chain
         skyMaterials = mats.all
 
@@ -84,10 +118,17 @@ final class RiderRig {
         // MARK: Bike
         bikeRoot.name = "bike"
         node.addChildNode(bikeRoot)
-        let frameMesh = RiderBikeMeshes.frame(kd, body: layout, bodyDetail: bd)
-        bikeRoot.addChildNode(part(frameMesh, [mats.paint, mats.carbon, mats.rubber, mats.alloy, mats.steel, mats.glove, mats.bottle], "bike.frame"))
+        bikeRoot.addChildNode(part(RiderBikeMeshes.frame(kd), [mats.carbon, mats.alloy, mats.steel], "bike.frame"))
+        let moulded = RiderModel.bike()
+        assert(moulded.count == 3, "cj_rider_bike.bin is missing or damaged")
+        for p in moulded {
+            p.geometry.materials = [p.material == "paint" ? mats.paint : p.material == "soft" ? mats.soft : mats.carbon]
+            let n = SCNNode(geometry: p.geometry)
+            n.name = "bike." + p.name
+            bikeRoot.addChildNode(n)
+        }
 
-        let wheelMats = [mats.tyre, mats.rim, mats.alloy, mats.steel]
+        let wheelMats = [mats.tyre, mats.rim, mats.alloy, mats.steel, mats.rotor]
         let spokeMesh = { (rear: Bool) in RiderBikeMeshes.spokes(rear: rear, kd) }
         let blurMesh = RiderBikeMeshes.spokeBlur(kd)
         frontWheel.geometry = RiderBikeMeshes.wheel(rear: false, kd).geometry(wheelMats, name: "bike.frontWheel")
@@ -115,31 +156,79 @@ final class RiderRig {
         bikeRoot.addChildNode(part(RiderBikeMeshes.chain(kd), [mats.chain], "bike.chain", shadow: false))
 
         // MARK: Rider
-        let L = layout
-        pelvis = part(RiderBodyMeshes.pelvis(bd), [mats.bib], "rider.pelvis")
-        torso = part(RiderBodyMeshes.torso(bd), [mats.jersey], "rider.torso")
-        neck = part(RiderBodyMeshes.neck(L, bd), [mats.skin], "rider.neck")
-        head = part(RiderBodyMeshes.head(bd), [mats.head], "rider.head")
-        head.addChildNode(part(RiderBodyMeshes.helmet(bd), [mats.helmet, mats.frameBlack], "rider.helmet"))
-        head.addChildNode(part(RiderBodyMeshes.glasses(bd), [mats.lens, mats.frameBlack], "rider.glasses", shadow: false))
+        for (i, b) in bones.enumerated() {
+            b.name = "bone.\(RiderModel.Bone(rawValue: i)!)"
+            if let bind = model?.bind { b.simdTransform = bind[i] }
+        }
+        for b in bones[..<RiderModel.Bone.f11R.rawValue] { node.addChildNode(b) }
+        for side in 0...1 {
+            for (k, i) in RiderModel.Bone.fingers(side).enumerated() {
+                (k % 3 == 0 ? bones[RiderModel.Bone.handR.rawValue + side] : bones[i - 1]).addChildNode(bones[i])
+            }
+        }
+        standHipHeight = Self.solveStandingHipHeight(layout: layout)
+        grip(0, 1); grip(1, 1)
         eyeNode.name = "rider.eyes"
-        eyeNode.simdPosition = L.eyes
-        head.addChildNode(eyeNode)
-
-        func pair(_ mesh: RiderMesh, _ mat: SCNMaterial, _ name: String) -> (r: SCNNode, l: SCNNode) {
-            (part(mesh, [mat], name + "Right"), part(mesh.mirroredX(), [mat], name + "Left"))
-        }
-        thighs = pair(RiderBodyMeshes.thigh(L, bd), mats.thigh, "rider.thigh")
-        shanks = pair(RiderBodyMeshes.shank(L, bd), mats.shank, "rider.shank")
-        feet = pair(RiderBodyMeshes.shoe(bd), mats.shoe, "rider.foot")
-        upperArms = pair(RiderBodyMeshes.upperArm(L, bd), mats.sleeve, "rider.upperArm")
-        forearms = pair(RiderBodyMeshes.forearm(L, bd), mats.skin, "rider.forearm")
-        for n in [pelvis, torso, neck, head, thighs.r, thighs.l, shanks.r, shanks.l, feet.r, feet.l,
-                  upperArms.r, upperArms.l, forearms.r, forearms.l] {
+        eyeNode.simdPosition = layout.eyes
+        bones[RiderModel.Bone.head.rawValue].addChildNode(eyeNode)
+        let by = ["kit": mats.kit, "skin": mats.skin, "gear": mats.gear, "trim": mats.trim, "lens": mats.lens]
+        for p in model?.parts ?? [] {
+            guard let model, let material = by[p.material] else { continue }
+            let n = model.skinned(p, material: material, bones: bones, root: node)
+            n.castsShadow = p.name != "lens"
             node.addChildNode(n)
+            bodyParts[p.name] = n
+            if p.group == "head" { headParts.append(n) }
         }
+        if let model, let outside = mats.jacket, let inside = mats.lining {
+            jacket?.dress(node, model: model, bones: bones, outside: outside, inside: inside)
+        }
+    }
 
-        standHipHeight = Self.solveStandingHipHeight(layout: L)
+    /// Moves the dressing on, and shows the cloth as it then is. He starts
+    /// once he is past the place, rolling and in the saddle; a ride that
+    /// begins or jumps beyond it finds the jacket on, one that jumps back
+    /// finds it in his pocket. Once begun it runs its course, pause or not:
+    /// nobody waits with one arm in.
+    private func dress(s: Double, speed: Float, first: Bool, dt: Float) -> RiderJacket.Moment? {
+        guard let jacket else { return nil }
+        let jumped = first || abs(s - lastS) > 40
+        lastS = s
+        if jumped {
+            dressing = s > jacketS ? jacket.end : -1
+        } else if dressing >= 0 {
+            dressing = min(dressing + dt, jacket.end)
+        } else if s >= jacketS, speed > 0.8, standRamp < 0.01, parkRamp < 0.01 {
+            dressing = 0
+        }
+        framesDrawn += 1
+        return showJacket()
+    }
+
+    private func showJacket() -> RiderJacket.Moment? {
+        guard let jacket else { return nil }
+        // In the first frames, behind the loading screen, all of it is drawn
+        // once: what SceneKit first meets in mid-ride stops the ride.
+        let warming = framesDrawn < 4, t = dressing, swinging = t >= jacket.first && t < jacket.done
+        if swinging { jacket.hang(at: t) }
+        jacket.shell?.isHidden = !(swinging || warming)
+        jacket.lining?.isHidden = !(swinging || warming)
+        jacket.worn?.isHidden = !(t >= jacket.done || warming)
+        bodyParts["jersey"]?.isHidden = t >= jacket.zipped && !warming
+        return t >= 0 && t < jacket.end ? jacket.moment(at: t) : nil
+    }
+
+    /// Closes a hand: 0 flat, 1 as on the hood, more for a tighter fist.
+    private func grip(_ side: Int, _ g: Float) {
+        guard (side == 0 ? grips.0 : grips.1) != g else { return }
+        if side == 0 { grips.0 = g } else { grips.1 = g }
+        for (k, i) in RiderModel.Bone.fingers(side).enumerated() where side * 15 + k < fingerTurn.count {
+            let turn = fingerTurn[side * 15 + k]
+            let q = g == 1 ? turn : simd_quatf(angle: turn.angle * g, axis: turn.angle > 1e-4 ? turn.axis : SIMD3(1, 0, 0))
+            var m = simd_float4x4(q)
+            m.columns.3 = SIMD4(fingerPlace[side * 15 + k], 1)
+            bones[i].simdTransform = m
+        }
     }
 
     /// Whether the spokes cast shadows (they do unless told otherwise). A
@@ -157,8 +246,7 @@ final class RiderRig {
 
     /// Hides the head, helmet and glasses (for a camera inside the head).
     func setHeadVisible(_ visible: Bool) {
-        head.isHidden = !visible
-        neck.isHidden = !visible
+        for n in headParts { n.isHidden = !visible }
     }
 
     /// The rider's share of the sky light, from the route's sky visibility
@@ -206,7 +294,8 @@ final class RiderRig {
         let omega = cadence / 60 * 2 * .pi
         let torque = omega > 0.5 ? Float(snapshot.powerW) / omega : 0
         let steep = gradeS
-        let wantStand = !parked && speed > 0.6 && cadence > 25
+        let own = dress(s: snapshot.s, speed: speed, first: first, dt: dt)
+        let wantStand = !parked && !isDressing && speed > 0.6 && cadence > 25
             && ((steep > 14 && (cadence < 70 || torque > 40)) || (steep > 17.5 && cadence < 90))
         standHold = wantStand != standing ? standHold + dt : 0
         if first || standHold > (standing ? 1.2 : 0.5) {
@@ -286,11 +375,12 @@ final class RiderRig {
         }
 
         // MARK: Pelvis
-        let seatHip = (bikeX * SIMD4(G.p(-0.200 + 0.022 * climb, 1.050 - 0.004 * climb), 1)).vec3
+        let seatHip = (bikeX * SIMD4(G.p(L.seat.x + 0.022 * climb, L.seat.y - 0.004 * climb), 1)).vec3
         let standHip = (M.rotZ(0.15 * bikeRoll) * SIMD4(G.p(Self.standHipF, standHipHeight - 0.014 * abs(s1), 0.010 * s1), 1)).vec3
         let parkHip = G.p(-0.045, 0.915, -0.065)
         var hip = seatHip * seatW + standHip * standW + parkHip * parkW
-        let tilt = 0.454 * seatW + 0.50 * standW + 0.14 * parkW
+        var tilt = L.pelvisTilt * seatW + 0.50 * standW + 0.14 * parkW
+        if let own { tilt += (own.tilt - tilt) * own.own.z }
         let pelvisRoll = (bikeRoll - 0.02 * s1) * seatW + (0.15 * bikeRoll - 0.07 * s1) * standW - 0.05 * parkW
         let pelvisYaw = 0.015 * s1 * seatW + 0.05 * s1 * standW
         let pelvisRot = M.rotZ(pelvisRoll) * M.rotY(pelvisYaw) * M.rotX(-tilt)
@@ -311,57 +401,90 @@ final class RiderRig {
             }
         }
         let pelvisM = M.translation(hip) * pelvisRot
-        pelvis.simdTransform = pelvisM
+        bone(.pelvis).simdTransform = pelvisM
 
         // MARK: Legs
         let bodyRoll = bikeRoll * seatW + 0.15 * bikeRoll * standW
         let bodyRot = M.rotZ(bodyRoll)
-        leg(side: 1, pelvis: pelvisM, foot: footRRig, bodyRot: bodyRot, thigh: thighs.r, shank: shanks.r, footNode: feet.r)
-        leg(side: -1, pelvis: pelvisM, foot: footLRig, bodyRot: bodyRot, thigh: thighs.l, shank: shanks.l, footNode: feet.l)
+        leg(side: 1, pelvis: pelvisM, foot: footRRig, bodyRot: bodyRot, thigh: bone(.thighR), shank: bone(.shankR), footNode: bone(.footR))
+        leg(side: -1, pelvis: pelvisM, foot: footLRig, bodyRot: bodyRot, thigh: bone(.thighL), shank: bone(.shankL), footNode: bone(.footL))
 
         // MARK: Torso: a target lean (further forward as the road steepens),
         // limited so the arms reach the hoods with the elbows between
         // slightly and well bent.
         let waist = (pelvisM * SIMD4(L.waist, 1)).vec3
-        let wristR = (bikeX * SIMD4(G.wrist(1), 1)).vec3, wristL = (bikeX * SIMD4(G.wrist(-1), 1)).vec3
+        let hands = (bikeX * L.hoods[0], bikeX * L.hoods[1])
+        let wristR = hands.0.columns.3.vec3, wristL = hands.1.columns.3.vec3
         let slope = atan(max(steep, 0) / 100)
-        let lean = (0.716 - 0.30 * slope) * seatW + (0.560 - 0.50 * slope) * standW + 0.960 * parkW
+        let lean = (L.lean - 0.30 * slope) * seatW + (0.520 - 0.50 * slope) * standW + 0.900 * parkW
         let inv = bodyRot.transpose
         let wl = (inv * SIMD4(waist, 1)).vec3, ml = (inv * SIMD4((wristR + wristL) / 2, 1)).vec3
-        let dx = abs(G.wrist(1).x) - L.shoulder.x
+        let dx = abs(L.hoods[0].columns.3.x) - L.shoulder.x
         let w2 = SIMD2(-wl.z, wl.y), m2 = SIMD2(-ml.z, ml.y)
         var s2 = w2 + SIMD2(cos(lean), sin(lean)) * L.shoulder.y
-        let armMax = (0.552 * 0.552 - dx * dx).squareRoot(), armMin = (0.405 * 0.405 - dx * dx).squareRoot()
+        let armLength = L.upperArmLength + L.forearmLength
+        let armMax = (pow(0.970 * armLength, 2) - dx * dx).squareRoot(), armMin = (pow(0.700 * armLength, 2) - dx * dx).squareRoot()
         let reachNow = distance(s2, m2)
         if reachNow > armMax {
             s2 = nearestIntersection(w2, L.shoulder.y, m2, armMax, near: s2)
         } else if reachNow < armMin {
             s2 = nearestIntersection(w2, L.shoulder.y, m2, armMin, near: s2)
         }
+        if let own {
+            let now = atan2(s2.y - w2.y, s2.x - w2.x), to = now + (.pi / 2 - own.lean - now) * own.own.z
+            s2 = w2 + SIMD2(cos(to), sin(to)) * L.shoulder.y
+        }
         let shoulderMid = (bodyRot * SIMD4(wl.x, s2.y, -s2.x, 1)).vec3
         let twist = 0.05 * s1 * standW + 0.01 * s1 * seatW
         let torsoM = frame(origin: waist, y: shoulderMid - waist, xHint: (bodyRot * SIMD4(1, 0, 0, 0)).vec3) * M.rotY(twist)
-        torso.simdTransform = torsoM
+        bone(.chest).simdTransform = torsoM
 
         // MARK: Arms
         // Elbows point out and back; tucked in a little more when standing.
-        let elbowOut = 0.75 - 0.30 * standW, elbowBack = 0.35 + 0.30 * standW
-        arm(side: 1, torso: torsoM, wrist: wristR, bodyRot: bodyRot, elbow: SIMD2(elbowOut, elbowBack), upper: upperArms.r, fore: forearms.r)
-        arm(side: -1, torso: torsoM, wrist: wristL, bodyRot: bodyRot, elbow: SIMD2(elbowOut, elbowBack), upper: upperArms.l, fore: forearms.l)
+        let elbow = simd_mix(L.elbow, SIMD3(0.42, -0.50, 0.62), SIMD3(repeating: standW))
+        for side in 0...1 {
+            var hand = side == 0 ? hands.0 : hands.1
+            var points = (bodyRot * SIMD4(side == 0 ? elbow.x : -elbow.x, elbow.y, elbow.z, 0)).vec3
+            let w = own?.own[side] ?? 0
+            if let own, w > 0 {
+                hand = blend(hand, torsoM * own.hands[side], w, lift: 0)
+                points = simd_mix(normalize(points), (torsoM * SIMD4(own.elbows[side], 0)).vec3, SIMD3(repeating: w))
+            }
+            grip(side, 1 + ((own?.grips[side] ?? 1) - 1) * w)
+            arm(side, torso: torsoM, hand: hand, elbow: points)
+        }
 
         // MARK: Neck and head, eyes up the road
         let neckBase = (torsoM * SIMD4(L.neckBase, 1)).vec3
         let ty = torsoM.columns.1.vec3, tz = torsoM.columns.2.vec3
-        let ext: Float = 0.36 - 0.10 * parkW
+        var ext: Float = L.neckExtension - 0.10 * parkW
+        if let own { ext += (own.nape - ext) * own.own.z }
         let atlas = neckBase + normalize(ty * cos(ext) + tz * sin(ext)) * L.neckLength
         let headRot = M.rotZ(bodyRoll * 0.3)
         let nod: Float = amp * 0.01 * noise(travel / 0.8 + 5.5)
-        let gazeDown: Float = 0.16 + 0.05 * standW - 0.08 * parkW + nod
-        let gaze = (headRot * SIMD4(0, -sin(gazeDown), -cos(gazeDown), 0)).vec3
+        var gazeDown: Float = 0.14 + 0.05 * standW - 0.08 * parkW + nod, gazeRight: Float = 0
+        if let own {
+            gazeDown += (own.down + nod - gazeDown) * own.own.z
+            gazeRight = own.yaw * own.own.z
+        }
+        let gaze = (headRot * SIMD4(sin(gazeRight) * cos(gazeDown), -sin(gazeDown), -cos(gazeRight) * cos(gazeDown), 0)).vec3
         let headM = frame(origin: atlas, zAxis: -gaze, yHint: (headRot * SIMD4(0, 1, 0, 0)).vec3)
-        head.simdTransform = headM
-        neck.simdTransform = frame(origin: neckBase, y: neckBase - atlas, zHint: tz)
+        bone(.head).simdTransform = headM
+        bone(.neck).simdTransform = frame(origin: neckBase, y: neckBase - atlas, zHint: tz)
     }
+
+    #if DEBUG
+    /// The rider as he is `seconds` into riding like `snapshot`, his cranks turned to `crank` (scripts/courses/rider/stage).
+    func stage(crank: Float, jacket: Double?, pose: RoutePose, snapshot: RideSnapshot, seconds: Double) {
+        firstFrame = true
+        framesDrawn = 10
+        update(pose: pose, snapshot: snapshot, deltaTime: 0)
+        for _ in 0..<Int(seconds * 30) { update(pose: pose, snapshot: snapshot, deltaTime: 1.0 / 30) }
+        crankAngle = crank
+        dressing = Float(jacket ?? -1)
+        update(pose: pose, snapshot: snapshot, deltaTime: 0)
+    }
+    #endif
 
     // MARK: - Pose helpers
 
@@ -393,14 +516,41 @@ final class RiderRig {
         footNode.simdTransform = f
     }
 
-    private func arm(side s: Float, torso: simd_float4x4, wrist: SIMD3<Float>, bodyRot: simd_float4x4, elbow: SIMD2<Float>,
-                     upper: SCNNode, fore: SCNNode) {
-        let L = layout
-        let shoulder = (torso * SIMD4(s * L.shoulder.x, L.shoulder.y, L.shoulder.z, 1)).vec3
-        let pole = normalize((bodyRot * SIMD4(s * elbow.x, -0.5, elbow.y, 0)).vec3)
-        let ik = twoBone(root: shoulder, target: wrist, a: L.upperArmLength, b: L.forearmLength, pole: pole)
-        upper.simdTransform = frame(origin: shoulder, y: shoulder - ik.mid, zHint: pole)
-        fore.simdTransform = frame(origin: ik.mid, y: ik.mid - ik.end, zHint: (bodyRot * SIMD4(s, 0.25, 0, 0)).vec3)
+    private func bone(_ b: RiderModel.Bone) -> SCNNode { bones[b.rawValue] }
+
+    /// How far a sleeve covers the arm in it, from the elbow going in (0) to
+    /// well inside (1); 0 again once the jacket is on.
+    private func sleeved(_ side: Int) -> Float {
+        guard let jacket, dressing > 0, dressing < jacket.done else { return 0 }
+        let covered: Float = side == 0 ? 6.4 : 8.7
+        return M.smoothstep(covered, covered + 0.4, dressing) * (1 - M.smoothstep(jacket.done - 0.4, jacket.done, dressing))
+    }
+
+    /// Right (0) or left (1) arm from the shoulder to a hand held at `hand`, the elbow towards `elbow`. The forearm's
+    /// lower half shares the hand's turn about its length, as the two bones in it do.
+    private func arm(_ side: Int, torso: simd_float4x4, hand: simd_float4x4, elbow: SIMD3<Float>) {
+        typealias B = RiderModel.Bone
+        let L = layout, x: Float = side == 0 ? 1 : -1
+        func place(_ b: B, _ m: simd_float4x4) { bones[b.rawValue + side].simdTransform = m }
+        var clavicle = torso
+        clavicle.columns.3 = torso * SIMD4(x * L.clavicle.x, L.clavicle.y, L.clavicle.z, 1)
+        place(.clavR, clavicle)
+        let shoulder = (torso * SIMD4(x * L.shoulder.x, L.shoulder.y, L.shoulder.z, 1)).vec3
+        let pole = normalize(elbow)
+        let ik = twoBone(root: shoulder, target: hand.columns.3.vec3, a: L.upperArmLength, b: L.forearmLength, pole: pole)
+        let fore = frame(origin: ik.mid, y: ik.mid - ik.end, zHint: pole)
+        // Under a sleeve still on the move the arm is drawn a little slimmer: cloth cuts the corner of a sharp elbow
+        // (sharpest on the right while he holds the collar, to 8.2 s).
+        let c = sleeved(side), k = 1 - (side == 0 && dressing < 8.2 ? 0.24 + 0.26 * (1 - M.smoothstep(7.7, 8.2, dressing)) : 0.24) * c
+        let slim = simd_float4x4(diagonal: SIMD4(k, 1 - 0.3 * (1 - k), k, 1))
+        place(.upperR, frame(origin: shoulder, y: shoulder - ik.mid, zHint: pole) * slim)
+        place(.foreR, fore * slim)
+        let turn = simd_quatf(fore.inverse * hand) * L.gripTurn[side].inverse
+        let roll = wrapPi(2 * atan2(turn.imag.y, turn.real))
+        place(.twistR, fore * M.rotY(0.6 * roll))
+        var held = hand
+        held.columns.3 = SIMD4(ik.end, 1)
+        place(.handR, held)
     }
 
     /// Analytic two-bone IK: the middle joint bends toward `pole`.
