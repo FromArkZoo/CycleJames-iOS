@@ -146,6 +146,11 @@ final class AlpsLight: @unchecked Sendable {
     func update(camera: SIMD3<Float>, rider: SCNNode?) {
         dome.simdPosition = camera
         for m in materials.plants { m.setValue(NSValue(scnVector3: SCNVector3(camera.x, camera.y, camera.z)), forKey: "walker") }
+        // (The road darkens under him, and mirrors him where it is wet.)
+        if let rider {
+            let p = rider.simdWorldPosition, f = rider.simdWorldFront
+            materials.road.setValue(NSValue(scnVector4: SCNVector4(p.x, p.y, p.z, atan2f(f.z, f.x))), forKey: "riderAt")
+        }
         let c = rider.map { $0.simdWorldPosition + SIMD3(0, 0.8, 0) } ?? camera, r = AlpsWeather.sunRight, u = AlpsWeather.sunUp, s = AlpsWeather.toSun
         let texel = 2 * Self.riderHalf / Float(light.shadowMapSize.width)
         let x = (simd_dot(c, r) / texel).rounded() * texel, y = (simd_dot(c, u) / texel).rounded() * texel

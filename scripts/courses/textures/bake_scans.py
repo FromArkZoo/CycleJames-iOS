@@ -1,7 +1,7 @@
-"""The alpine world's rock, walls, ground, snow and tarmac, made from photo-scanned surfaces (all CC0: see scans.json).
+"""The alpine world's rock, walls, ground and snow, made from photo-scanned surfaces (all CC0: see scans.json).
 
     python3 -I scripts/courses/textures/fetch_scans.py
-    uv run --with numpy --with pillow --with scipy python -I scripts/courses/textures/bake_scans.py [wall] [ground] [slopes] [wood] [snow] [cliff] [road]
+    uv run --with numpy --with pillow --with scipy python -I scripts/courses/textures/bake_scans.py [wall] [ground] [slopes] [wood] [snow] [cliff]
 
 The scans' own files stay out of git, in scripts/courses/.cache/scans. What goes into the app:
 
@@ -13,8 +13,8 @@ The scans' own files stay out of git, in scripts/courses/.cache/scans. What goes
 - cj_alps_cliff.rgbz: 120 m of bedded rock wall; A = its ledges
 - cj_alps_wall.rgbz, cj_alps_wall_colour.jpg: 6.4 x 3.2 m of masonry, quilted from a scan 2.5 m wide so that no stone
   is met again at every length of the scan; B = how much of the sky a point sees
-- cj_alps_tar.rgbz: 2 m of worn tarmac by its grain, the same four; cj_alps_tar_wear.jpg: red the stains and patches of 4 m
-  of road, green the tyre marks and cracks of 30 m, a half being the mean
+
+The tarmac is bake_road.py's.
 """
 from __future__ import annotations
 
@@ -79,7 +79,7 @@ class Scan:
         self.colour = np.clip(resize(linear(load("colour", "RGB")), w, h), 0, None)
         self.normal = resize(load("normal", "RGB")[..., :2] - .5, w, h)
         self.normal -= self.normal.mean((0, 1))
-        self.ao = resize(load("ao", "L"), w, h)[..., 0]
+        self.ao = resize(load("ao", "L"), w, h)[..., 0] if f["ao"].exists() else np.ones((h, w), np.float32)
         self.height = resize(load("height", "L"), w, h)[..., 0]
         self.metres = LIST[name]["metres"]
 
@@ -337,21 +337,7 @@ def bake_cliff():
     save_detail("cj_alps_cliff", normal * .9, np.clip(.5 + (l / l.mean() - 1) * .34, 0, 1), np.clip(.5 + ledge * .22 / ledge.std(), 0, 1))
 
 
-def bake_road():
-    s = Scan("Asphalt031", 1024)
-    l = share(s.colour, even=.8, reach=.1) @ LUM
-    save_detail("cj_alps_tar", s.normal, np.clip(.5 + (l - 1) * .5, 0, 1), level(s.height, 40, .13))
-    near = share(Scan("asphalt_04", 1024).colour, even=.4) @ LUM
-    far = share(Scan("aerial_asphalt_01", 1024).colour, even=.6) @ LUM
-    # (Their grain is the first texture's work.)
-    near, far = (gaussian_filter(x, .8, mode="wrap") for x in (near, far))
-    f = OUT / "cj_alps_tar_wear.jpg"
-    a = np.stack([near * .5, far * .5, np.full_like(near, .5)], -1)
-    Image.fromarray(np.round(np.clip(a, 0, 1) * 255).astype(np.uint8)).save(f, quality=88, subsampling=0, optimize=True)
-    print(f"cj_alps_tar_wear: {f.stat().st_size / 1e6:.2f} MB, std {near.std():.3f} {far.std():.3f}")
-
-
-JOBS = {"wall": bake_wall, "ground": bake_ground, "slopes": bake_slopes, "wood": bake_wood, "snow": bake_snow, "cliff": bake_cliff, "road": bake_road}
+JOBS = {"wall": bake_wall, "ground": bake_ground, "slopes": bake_slopes, "wood": bake_wood, "snow": bake_snow, "cliff": bake_cliff}
 
 if __name__ == "__main__":
     for w in sys.argv[1:] or list(JOBS):
