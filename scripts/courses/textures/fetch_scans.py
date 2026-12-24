@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Downloads the photo-scanned textures listed in scans.json into scripts/courses/.cache/scans/<asset>/ (not in git).
+"""Downloads the photo-scanned surfaces and plants listed in scans.json into scripts/courses/.cache/scans/<asset>/ (not in git).
 
     python3 -I scripts/courses/textures/fetch_scans.py [asset ...]
 
@@ -14,6 +14,7 @@ import json
 import subprocess
 import sys
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -26,10 +27,36 @@ PICTURES = (".jpg", ".png")
 def fetch(url):
     if not url.startswith(HOSTS):
         raise SystemExit(f"not a known source: {url}")
-    r = subprocess.run(["curl", "-sSfL", "-m", "300", "-A", "texture-fetch/1.0", url], capture_output=True)
+    r = subprocess.run(["curl", "-sSfL", "-m", "1800", "-A", "texture-fetch/1.0", url], capture_output=True)
     if r.returncode:
         raise SystemExit(f"{url}: {r.stderr.decode().strip()}")
     return r.stdout
+
+
+def get(name, f):
+    """One file; whether it had to be fetched."""
+    folder = CACHE / name
+    out = folder / f["name"]
+    if not out.resolve().is_relative_to(folder.resolve()):
+        raise SystemExit(f"{name}: {f['name']} would lie outside its folder")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if out.exists() and hashlib.sha256(out.read_bytes()).hexdigest() == f.get("sha256"):
+        return False
+    data = fetch(f["url"])
+    sha = hashlib.sha256(data).hexdigest()
+    if f.setdefault("sha256", sha) != sha:
+        raise SystemExit(f"{name}/{f['name']}: the file at the source has changed (sha256 {sha})")
+    f["bytes"] = len(data)
+    out.write_bytes(data)
+    if f["name"].endswith(".zip"):
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for i in z.infolist():
+                short = Path(i.filename).name
+                if i.is_dir() or not short.lower().endswith(PICTURES) or i.file_size > 80_000_000:
+                    continue
+                (folder / short).write_bytes(z.read(i))
+    print(f"{name}/{f['name']}: {len(data) / 1e6:.1f} MB", flush=True)
+    return True
 
 
 def main():
@@ -37,33 +64,15 @@ def main():
     pick = set(sys.argv[1:])
     if pick - set(assets):
         raise SystemExit(f"not in scans.json: {', '.join(sorted(pick - set(assets)))}")
-    new = False
+    jobs = []
     for name, a in assets.items():
         if pick and name not in pick:
             continue
         if a["licence"] != "CC0":
             raise SystemExit(f"{name}: licence {a['licence']}")
-        folder = CACHE / name
-        folder.mkdir(parents=True, exist_ok=True)
-        for f in a["files"]:
-            out = folder / f["name"]
-            if out.exists() and hashlib.sha256(out.read_bytes()).hexdigest() == f.get("sha256"):
-                continue
-            data = fetch(f["url"])
-            sha = hashlib.sha256(data).hexdigest()
-            if f.setdefault("sha256", sha) != sha:
-                raise SystemExit(f"{name}/{f['name']}: the file at the source has changed (sha256 {sha})")
-            f["bytes"] = len(data)
-            new = True
-            out.write_bytes(data)
-            if f["name"].endswith(".zip"):
-                with zipfile.ZipFile(io.BytesIO(data)) as z:
-                    for i in z.infolist():
-                        short = Path(i.filename).name
-                        if i.is_dir() or not short.lower().endswith(PICTURES) or i.file_size > 80_000_000:
-                            continue
-                        (folder / short).write_bytes(z.read(i))
-            print(f"{name}/{f['name']}: {len(data) / 1e6:.1f} MB")
+        jobs += [(name, f) for f in a["files"]]
+    with ThreadPoolExecutor(5) as ex:
+        new = any(list(ex.map(lambda j: get(*j), jobs)))
     if new:
         LIST.write_text(json.dumps(assets, indent=1, ensure_ascii=False) + "\n")
 

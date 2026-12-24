@@ -1,13 +1,16 @@
 """The alpine world's rock, walls, ground, snow and tarmac, made from photo-scanned surfaces (all CC0: see scans.json).
 
     python3 -I scripts/courses/textures/fetch_scans.py
-    uv run --with numpy --with pillow --with scipy python -I scripts/courses/textures/bake_scans.py [wall] [ground] [snow] [road]
+    uv run --with numpy --with pillow --with scipy python -I scripts/courses/textures/bake_scans.py [wall] [ground] [slopes] [wood] [snow] [cliff] [road]
 
 The scans' own files stay out of git, in scripts/courses/.cache/scans. What goes into the app:
 
 - cj_alps_{grass,rock,gravel,snow}.rgbz, tiling: R, G = normal, B = brightness about 0.5, A = height
-- cj_alps_{grass,meadow,rock,gravel}_colour.jpg: the same surfaces' colour, as a share of its own mean (a quarter is the mean),
+- cj_alps_outcrop.rgbz: the same of 50 m of hillside with rocks in it
+- cj_alps_wood.rgbz: the same of 110 m of spruce wood, seen from across the valley
+- cj_alps_{grass,meadow,rock,gravel,outcrop,floor}_colour.jpg: the same surfaces' colour, as a share of its own mean (a quarter is the mean),
   so that it can be laid over the colour the ground has there
+- cj_alps_cliff.rgbz: 120 m of bedded rock wall; A = its ledges
 - cj_alps_wall.rgbz, cj_alps_wall_colour.jpg: 6.4 x 3.2 m of masonry, quilted from a scan 2.5 m wide so that no stone
   is met again at every length of the scan; B = how much of the sky a point sees
 - cj_alps_tar.rgbz: 2 m of worn tarmac by its grain, the same four; cj_alps_tar_wear.jpg: red the stains and patches of 4 m
@@ -262,12 +265,76 @@ def surface(name, colour, normal, ao, height, spread, even, grey=0., gain=.25):
     save_picture(f"cj_alps_{name}_colour", srgb(c * .25))
 
 
+def bake_slopes():
+    # Rocks in moss, 50 m of a hillside from the air. A = height: high on the rocks.
+    s = Scan("aerial_rocks_02", 1024)
+    # (Its rocks are violet. These are grey.)
+    l = (s.colour @ LUM)[..., None]
+    moss = np.clip((s.colour[..., 1:2] / np.maximum(s.colour[..., 2:3], 1e-3) - 1.15) * 3, 0, 1)
+    s.colour = l * np.array([1.04, 1., .92]) * (1 - moss) + s.colour * moss
+    save_picture("cj_alps_outcrop_colour", srgb(np.clip(share(s.colour, even=.5, grey=.55) * .25, 0, 1)))
+    s = Scan("aerial_rocks_02", 512)
+    save_detail("cj_alps_outcrop", s.normal, np.clip(.5 + (share(s.colour, even=.6) @ LUM - 1) * .3, 0, 1), level(s.height, 60, .2))
+    # A wood's floor, 2 m: twigs and litter, colour alone.
+    s = Scan("forrest_ground_01", 1024)
+    save_picture("cj_alps_floor_colour", srgb(np.clip(share(s.colour, even=.7, grey=.35) * .25, 0, 1)))
+
+
+def bake_wood():
+    """A mountainside of spruces seen from the side, 110 m, drawn: each stands before those above it. No scan has it. A = its
+    share of the light that finds its way down between the crowns."""
+    n, m = 512, 110.
+    k, r = n / m, np.random.default_rng(12)
+    x = np.arange(n) + .5
+    normal, b = np.zeros((n, n, 2), np.float32), np.full((n, n), .2, np.float32)
+    grain = gaussian_filter(r.standard_normal((n, n)).astype(np.float32), (.5, 1.1), mode="wrap")
+    grain /= grain.std()
+    # What stands lowest on the slope stands in front: how far below each point the tree seen there has its foot.
+    front = np.full((n, n), -1, np.float32)
+    for row in range(34):
+        for col in range(24):
+            foot = (row + 1 + r.uniform(-.5, .5)) / 34 * n
+            mid = (col + r.uniform(-.45, .45) + .5 * (row % 2)) / 24 * n
+            tall, tint = r.uniform(13, 25) * k, r.normal(1, .16)
+            wide = tall * r.uniform(.115, .16)
+            yy = np.arange(int(foot - tall), int(foot))
+            t = (yy - (foot - tall)) / tall
+            jag = 1 + .30 * np.sin(yy * 2 * np.pi / (1.25 * k) + r.uniform(0, 6)) * (t > .1)
+            half = np.maximum(wide * np.maximum(t, 0) ** .8 * jag, .7)
+            u = ((x[None] - mid + n / 2) % n - n / 2) / half[:, None]
+            iy, below = yy % n, (foot - yy)[:, None]
+            on = (np.abs(u) < 1) & (below > front[iy])
+            light = tint * (1.25 - .95 * np.maximum(t, 0)[:, None] ** 1.2) * (1 - .25 * np.abs(u)) * (1 + .22 * grain[iy])
+            front[iy] = np.where(on, below, front[iy])
+            b[iy] = np.where(on, light, b[iy])
+            normal[iy, :, 0] = np.where(on, u * .42, normal[iy, :, 0])
+            normal[iy, :, 1] = np.where(on, .16 + .10 * np.cos(yy * 2 * np.pi / (1.25 * k))[:, None], normal[iy, :, 1])
+    b = gaussian_filter(b, .5, mode="wrap")
+    save_detail("cj_alps_wood", normal, np.clip(b / b.mean() * .5, 0, 1), np.clip(b / b.max(), 0, 1))
+
+
 def bake_snow():
     """Wind-packed snow, 2.5 m. A is a sparkle's threshold, not a height."""
     n = 512
     s = Scan("Snow006", n)
     l = share(s.colour, even=.9, reach=.12) @ LUM
     save_detail("cj_alps_snow", s.normal * 1.7, .5 + (l - 1) * .5, np.random.default_rng(5).random((n, n)))
+
+
+def bake_cliff():
+    """The Ortler's dolomite, 120 m of wall seen from far off: a cliff of near-level beds as if 60 times its size, broken by a
+    jointed one and a ragged one. A = how much of a ledge: where the snow lies on it."""
+    n = 1024
+    beds = Scan("cliff_side", n)
+    joints, crags = Scan("marble_cliff_01", n // 2), Scan("marble_cliff_06", n // 2)
+    twice = lambda a: np.tile(a, (2, 2) + (1,) * (a.ndim - 2))
+    # (Turned about, so that the two halves do not show.)
+    odd = lambda a: np.roll(twice(a), n // 5, 1)
+    normal = beds.normal * 1.25 + twice(joints.normal) * .75 + odd(crags.normal) * .75
+    l = (share(beds.colour, even=.55) @ LUM) ** .9 * (share(twice(joints.colour), even=.8) @ LUM) ** .55 * (share(odd(crags.colour), even=.8) @ LUM) ** .5
+    l = l * (.45 + .55 * beds.ao / beds.ao.mean())
+    ledge = gaussian_filter(normal[..., 1], (2.5, 6), mode="wrap")
+    save_detail("cj_alps_cliff", normal * .9, np.clip(.5 + (l / l.mean() - 1) * .34, 0, 1), np.clip(.5 + ledge * .22 / ledge.std(), 0, 1))
 
 
 def bake_road():
@@ -284,7 +351,7 @@ def bake_road():
     print(f"cj_alps_tar_wear: {f.stat().st_size / 1e6:.2f} MB, std {near.std():.3f} {far.std():.3f}")
 
 
-JOBS = {"wall": bake_wall, "ground": bake_ground, "snow": bake_snow, "road": bake_road}
+JOBS = {"wall": bake_wall, "ground": bake_ground, "slopes": bake_slopes, "wood": bake_wood, "snow": bake_snow, "cliff": bake_cliff, "road": bake_road}
 
 if __name__ == "__main__":
     for w in sys.argv[1:] or list(JOBS):

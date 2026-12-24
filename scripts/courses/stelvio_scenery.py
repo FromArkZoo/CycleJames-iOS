@@ -1,4 +1,4 @@
-"""Trees, buildings, the wider aerial photo and course.json for the Stelvio (steps of stelvio_build.py)."""
+"""Trees, the wider aerial photo and course.json for the Stelvio (steps of stelvio_build.py)."""
 from __future__ import annotations
 
 import json
@@ -10,6 +10,7 @@ import numpy as np
 
 import stelvio_build as B
 import stelvio_route as R
+from stelvio_houses import step_buildings
 
 T, OI, OJ, ORIGIN = B.T, B.OI, B.OJ, B.ORIGIN
 SPRUCE, LARCH, AROLLA, BROADLEAF, MUGO = range(5)
@@ -115,269 +116,6 @@ def step_trees(log):
     log(f"[trees] {tally.sum()} (spruce, larch, Arolla, broadleaf, low scrub {tally.tolist()}), {off // 1000} KB")
 
 
-# ------------------------------------------------------------------ buildings
-
-MAT = dict(plaster=0, wood=1, tile=2, stone=3, metal=4, glass=5, concrete=6, paint=7)
-
-
-class Mesh:
-    """Triangles with a normal, a metric uv, a colour and a material."""
-
-    def __init__(self):
-        self.v, self.i, self.n = [], [], 0
-
-    def poly(self, p, col, mat, uv=None, nrm=None):
-        p = np.asarray(p, float)
-        if nrm is None:
-            nrm = np.cross(p[1] - p[0], p[2] - p[0])
-            if np.linalg.norm(nrm) < 1e-9 and len(p) > 3:
-                nrm = np.cross(p[2] - p[0], p[3] - p[0])
-            nrm = nrm / max(np.linalg.norm(nrm), 1e-9)
-        if uv is None:
-            t = p[1] - p[0]
-            t = t / max(np.linalg.norm(t), 1e-9)
-            b = np.cross(nrm, t)
-            uv = np.c_[(p - p[0]) @ t, (p - p[0]) @ b]
-        for q, w in zip(p, uv):
-            self.v.append((*q, *nrm, *w, *col, mat))
-        self.i += [(self.n, self.n + k, self.n + k + 1) for k in range(1, len(p) - 1)]
-        self.n += len(p)
-
-    def box(self, c, ax, ay, az, col, mat, bottom=False):
-        """Centre and three half-axis vectors (right-handed)."""
-        c, ax, ay, az = (np.asarray(q, float) for q in (c, ax, ay, az))
-        for u, v, w in ((ay, az, ax), (az, ay, -ax), (az, ax, ay), (ax, az, -ay), (ax, ay, az), (ay, ax, -az)):
-            if not bottom and w[1] < -0.5 * np.linalg.norm(w):
-                continue
-            self.poly([c + w - u - v, c + w + u - v, c + w + u + v, c + w - u + v], col, mat)
-
-
-def srgb(h):
-    c = np.array([int(h[k:k + 2], 16) for k in (0, 2, 4)]) / 255
-    return tuple(np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4))
-
-
-PLASTER = [srgb(h) for h in ("f1ece0", "efe6d2", "f4f1ea", "ecdcc0", "e9d9b8", "f0e2cf", "e3dccf", "ead1b2")]
-TIMBER = [srgb(h) for h in ("6b4a30", "5a3d28", "7a5a3c", "4b3524", "8a6a4a")]
-ROOF = [srgb(h) for h in ("6d5a50", "7b4f3f", "5c5550", "70665e", "84594a", "58504c")]
-SHUTTER = [srgb(h) for h in ("3f5b3a", "5a3d28", "6b2f25", "4b3524", "37536b")]
-STONE = srgb("8c857a")
-GLASS = srgb("1c242b")
-WHITE = srgb("eceae4")
-
-
-def rect_of(ring):
-    """Smallest rectangle round a ring: centre, long axis, half length, half width, fill share."""
-    from scipy.spatial import ConvexHull
-    h = ring[ConvexHull(ring).vertices]
-    best = None
-    for k in range(len(h)):
-        t = h[(k + 1) % len(h)] - h[k]
-        t = t / np.hypot(*t)
-        q = np.array([-t[1], t[0]])
-        a, b = h @ t, h @ q
-        area = (a.max() - a.min()) * (b.max() - b.min())
-        if best is None or area < best[0]:
-            best = (area, t, q, (a.max() + a.min()) / 2, (b.max() + b.min()) / 2, (a.max() - a.min()) / 2, (b.max() - b.min()) / 2)
-    area, t, q, ca, cb, la, lb = best
-    if lb > la:
-        t, q, ca, cb, la, lb = q, -t, cb, -ca, lb, la
-    return ca * t + cb * q, t, la, lb, area
-
-
-def house(m, ring, tags, area, zg, zlo, height, detail, seed, alt):
-    """One building in local metres (x east, y up, z south), from its footprint and its height off the LiDAR."""
-    rng = np.random.default_rng(seed)
-    c, t, la, lb, ra = rect_of(ring)
-    kind = tags.get("building")
-    big = area > 260
-    shed = kind in ("garage", "garages", "shed", "farm_auxiliary", "barn", "hut", "roof", "carport", "greenhouse", "cabin") or area < 45
-    chapel = kind in ("church", "chapel") or tags.get("amenity") == "place_of_worship"
-    flat = tags.get("roof:shape") == "flat" or kind in ("industrial", "roof") or lb > 13
-    wall = PLASTER[rng.integers(len(PLASTER))] if not shed else TIMBER[rng.integers(len(TIMBER))]
-    roofc = ROOF[rng.integers(len(ROOF))]
-    timber = TIMBER[rng.integers(4)]
-    shut = SHUTTER[rng.integers(len(SHUTTER))]
-    P = lambda a, b, y: np.array([c[0] + t[0] * a - t[1] * b - ORIGIN[0], y, -(c[1] + t[1] * a + t[0] * b - ORIGIN[1])])
-    pitch = 0.0 if flat else (0.95 if chapel else rng.uniform(0.40, 0.52))
-    rise = lb * pitch
-    top = zg + max(height, 2.4 if shed else 3.4)
-    eave = max(top - rise, zg + (2.2 if shed else 2.7))
-    ridge = eave + rise
-    fits = area / ra > 0.78 or flat is False and area / ra > 0.6
-    smat = MAT["wood"] if shed else MAT["plaster"]
-    if not fits or flat:
-        # The mapped outline straight up, with a low parapet or a shallow roof slab.
-        r3 = np.c_[ring[:, 0] - ORIGIN[0], -(ring[:, 1] - ORIGIN[1])]
-        for k in range(len(r3)):
-            a, b = r3[k], r3[(k + 1) % len(r3)]
-            m.poly([(a[0], zlo, a[1]), (b[0], zlo, b[1]), (b[0], top, b[1]), (a[0], top, a[1])], wall, smat)
-        try:
-            from scipy.spatial import Delaunay
-            from PIL import Image, ImageDraw
-            lo = r3.min(0) - 1
-            im = Image.new("L", tuple(int(v) + 3 for v in (r3.max(0) - lo) * 4))
-            ImageDraw.Draw(im).polygon([tuple(v) for v in (r3 - lo) * 4], fill=1)
-            im = np.asarray(im)
-            for tri in Delaunay(r3).simplices:
-                g = (r3[tri].mean(0) - lo) * 4
-                if im[int(g[1]), int(g[0])]:
-                    q = [(r3[k][0], top, r3[k][1]) for k in tri]
-                    if np.cross(np.subtract(q[1], q[0]), np.subtract(q[2], q[0]))[1] < 0:
-                        q = q[::-1]
-                    m.poly(q, roofc if not flat else srgb("8d8b86"), MAT["concrete"] if flat else MAT["tile"])
-        except Exception:
-            pass
-        if not detail:
-            return
-        faces = [(r3[k], r3[(k + 1) % len(r3)]) for k in range(len(r3))]
-    else:
-        # Four walls (gables up to the ridge), and a roof that overhangs them.
-        A = [(-la, -lb), (la, -lb), (la, lb), (-la, lb)]
-        top_storey = not shed and not chapel and rng.random() < 0.55 and height > 5
-        split = eave - 2.4 if top_storey else None
-        for k in range(4):
-            a, b = A[k], A[(k + 1) % 4]
-            gable = k in (1, 3)
-            y1 = split if split else eave
-            m.poly([P(*a, zlo), P(*b, zlo), P(*b, y1), P(*a, y1)], wall, smat)
-            if split:
-                m.poly([P(*a, y1), P(*b, y1), P(*b, eave), P(*a, eave)], timber, MAT["wood"])
-            if gable:
-                m.poly([P(*a, eave), P(*b, eave), P(a[0], 0, ridge)], timber if split or rng.random() < 0.6 else wall,
-                       MAT["wood"] if split else smat)
-            if detail and not shed:
-                e1, e2 = P(*a, zg), P(*b, zg)
-                d = (e2 - e1) / max(np.linalg.norm(e2 - e1), 1e-6)
-                nn = np.array([-d[2], 0, d[0]]) * 0.04
-                m.poly([P(*a, zlo) + nn, P(*b, zlo) + nn, P(*b, zg + 0.7) + nn, P(*a, zg + 0.7) + nn], STONE, MAT["stone"])
-        oh, og = (0.45, 0.5) if shed else (1.0, 1.2)
-        th = 0.16 if shed else 0.24
-        for sd in (-1, 1):
-            y0 = eave - oh * pitch
-            q = [P(-sd * (la + og), sd * (lb + oh), y0), P(sd * (la + og), sd * (lb + oh), y0), P(sd * (la + og), 0, ridge),
-                 P(-sd * (la + og), 0, ridge)]
-            up = np.array([0, th, 0])
-            if np.cross(q[1] - q[0], q[2] - q[0])[1] < 0:
-                q = q[::-1]; flip = True
-            else:
-                flip = False
-            m.poly([v + up for v in q], roofc, MAT["tile"] if not shed or rng.random() < 0.6 else MAT["wood"])
-            m.poly(q[::-1], timber, MAT["wood"])
-            for k in range(4):
-                a, b = q[k], q[(k + 1) % 4]
-                m.poly([a, b, b + up, a + up], timber, MAT["wood"])
-        faces = None if shed or chapel else [(P(*A[k], 0)[[0, 2]], P(*A[(k + 1) % 4], 0)[[0, 2]]) for k in range(4)]
-        if chapel and area > 60:
-            w = min(lb * 0.42, 2.6)
-            b0 = P(la + w * 0.9, 0, 0)
-            ax, az = np.array([t[0], 0, -t[1]]) * w, np.array([-t[1], 0, -t[0]]) * w
-            h2 = (ridge - zlo) * 1.55
-            m.box([b0[0], zlo + h2 / 2, b0[2]], ax, [0, h2 / 2, 0], -az, WHITE, MAT["plaster"])
-            tip = np.array([b0[0], zlo + h2 + w * 5, b0[2]])
-            cs = [b0 + sx * ax * 1.12 + sz * az * 1.12 for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-            for k in range(4):
-                a, b = cs[k].copy(), cs[(k + 1) % 4].copy()
-                a[1] = b[1] = zlo + h2
-                tri = [a, b, tip]
-                if np.dot(np.cross(b - a, tip - a), (a + b) / 2 - [b0[0], zlo + h2, b0[2]]) < 0:
-                    tri = [b, a, tip]
-                m.poly(tri, srgb("5d3a2c"), MAT["tile"])
-        if detail and not shed:
-            # A chimney or two.
-            for q in range(1 + (la > 7)):
-                a, b = rng.uniform(-la * 0.6, la * 0.6), rng.choice([-1, 1]) * lb * 0.3
-                p = P(a, b, ridge + 0.2)
-                m.box(p, np.array([t[0], 0, -t[1]]) * 0.35, [0, 0.95, 0], np.array([t[1], 0, t[0]]) * 0.35, WHITE, MAT["plaster"])
-    if not detail or shed or faces is None:
-        return
-    # Windows with frames, shutters and sills, floor by floor; balconies along the long sides.
-    floors = max(1, int((eave - zg) / 2.75))
-    for a, b in faces:
-        L = float(np.hypot(*(b - a)))
-        if L < 3.2:
-            continue
-        d = np.array([(b - a)[0], 0, (b - a)[1]]) / L
-        nn = np.array([-d[2], 0, d[0]])
-        if fits and np.dot(nn[[0, 2]], (a + b) / 2 - np.array([c[0] - ORIGIN[0], -(c[1] - ORIGIN[1])])) < 0:
-            nn = -nn
-        elif not fits:
-            nn = np.array([-d[2], 0, d[0]])
-        count = max(1, int(L / 3.1))
-        balcony = big and rng.random() < 0.7 or rng.random() < 0.3
-        for f in range(floors):
-            y = zg + 1.0 + f * 2.75
-            if y + 1.5 > eave + 0.2:
-                break
-            for w in range(count):
-                x = (w + 0.5) / count * L
-                o = np.array([a[0], 0, a[1]]) + d * x
-                door = f == 0 and w == count // 2 and rng.random() < 0.6
-                hw, h0, h1 = (0.55, zg + 0.05, zg + 2.15) if door else (0.52, y, y + 1.3)
-                q = lambda s, yy, out: o + d * s + nn * out + np.array([0, yy, 0])
-                turn = lambda pts: pts if np.dot(np.cross(pts[1] - pts[0], pts[2] - pts[0]), nn) > 0 else pts[::-1]
-                m.poly(turn([q(-hw - .1, h0 - .1, .03), q(hw + .1, h0 - .1, .03), q(hw + .1, h1 + .1, .03), q(-hw - .1, h1 + .1, .03)]),
-                       timber if door else WHITE, MAT["wood"] if door else MAT["paint"])
-                if door:
-                    continue
-                for s0, s1 in ((-hw, -.03), (.03, hw)):
-                    m.poly(turn([q(s0, h0, .045), q(s1, h0, .045), q(s1, h1, .045), q(s0, h1, .045)]), GLASS, MAT["glass"])
-                if rng.random() < 0.9:
-                    for s in (-1, 1):
-                        m.poly(turn([q(s * (hw + .12), h0 - .05, .07), q(s * (hw + .62), h0 - .05, .07),
-                                     q(s * (hw + .62), h1 + .05, .07), q(s * (hw + .12), h1 + .05, .07)]), shut, MAT["wood"])
-                if alt < 1700 and f > 0 and rng.random() < 0.6:       # geraniums
-                    col = [srgb("b3202a"), srgb("c8354f"), srgb("d8506a")][rng.integers(3)]
-                    m.box(o + nn * .2 + np.array([0, h0 + .02, 0]), d * .5, [0, .13, 0], nn * .13, col, MAT["paint"])
-            if balcony and f > 0 and L > 5:
-                y0 = zg + f * 2.75
-                mid = np.array([a[0], 0, a[1]]) + d * L / 2
-                m.box(mid + nn * .6 + [0, y0, 0], d * (L / 2 - .3), [0, .07, 0], nn * .6, timber, MAT["wood"], bottom=True)
-                m.box(mid + nn * 1.17 + [0, y0 + .55, 0], d * (L / 2 - .3), [0, .46, 0], nn * .03, timber, MAT["wood"], bottom=True)
-
-
-def step_buildings(log):
-    """buildings.bin: finished meshes by tile. scenery.json: footprints and heights, for the camera."""
-    from scipy.ndimage import maximum_filter
-    r, clr, dtm, dsm = B.route(), B.Clearance(B.route()), B.lidar(), B.lidar("DigitalElevationModel-2.5m")
-    meshes, listed, count = {}, [], 0
-    for q, (ring, tags, area) in enumerate(footprints()):
-        cen = ring.mean(0)
-        c, k, _ = clr(ring[:, 0], ring[:, 1])
-        near = float(c.min())
-        if near > 900 or near < 0.3 or area < 8:
-            continue
-        # Some of it lies under the road's gallery, or is a bridge's own roof.
-        g = R.sample(dtm, ring[:, 0], ring[:, 1])
-        pts = np.concatenate([ring * a + cen * (1 - a) for a in (0.0, 0.4, 0.75)])
-        tops = R.sample(dsm, pts[:, 0], pts[:, 1])
-        zg, zlo = float(np.percentile(g, 70)), float(g.min()) - 0.6
-        h = float(np.percentile(tops, 90)) - zg
-        if not 1.5 < h < 40:
-            h = 3.2 if area < 45 else 6.5
-        i, j = int(cen[0] // T), int(cen[1] // T)
-        m = meshes.setdefault((i, j), Mesh())
-        house(m, ring, tags, area, zg, zlo, h, near < 170, 7 * q + 3, zg)
-        count += 1
-        if near < 80:
-            listed.append(dict(ring=[[round(e - ORIGIN[0], 2), round(n - ORIGIN[1], 2)] for e, n in ring],
-                               heightM=round(h, 1), groundElevM=round(zg, 2), kind="house", roofShape="gabled"))
-    head, blobs, off, tris = [], [], 0, 0
-    for (i, j), m in sorted(meshes.items()):
-        v, f = np.array(m.v, np.float64), np.array(m.i, np.uint32)
-        o = np.array([i * T - ORIGIN[0], math.floor(v[:, 1].min()), -((j + 1) * T - ORIGIN[1])])
-        out = np.zeros(len(v), dtype=[("p", "<f4", 3), ("n", "<f4", 3), ("uv", "<f4", 2), ("c", "u1", 4)])
-        out["p"] = v[:, :3] - o; out["n"] = v[:, 3:6]; out["uv"] = v[:, 6:8]
-        out["c"][:, :3] = np.round(np.clip(v[:, 8:11], 0, 1) ** 0.5 * 255); out["c"][:, 3] = v[:, 11]
-        raw = np.frombuffer(out.tobytes(), "u1").reshape(-1, 36).T.tobytes() + f.astype("<u4").tobytes()
-        b = B.deflate(raw)
-        head.append(struct.pack("<hhfIIII", i - OI, j - OJ, o[1], len(v), len(f), off, len(b)))
-        blobs.append(b); off += len(b); tris += len(f)
-    (B.OUT / "buildings.bin").write_bytes(b"CJAB" + struct.pack("<II", 1, len(head)) + b"".join(head) + b"".join(blobs))
-    (B.OUT / "scenery.json").write_text(json.dumps(dict(schemaVersion=1, buildings=listed), separators=(",", ":")))
-    log(f"[buildings] {count} in {len(head)} tiles, {tris} triangles, {off // 1000} KB; {len(listed)} near the road")
-
-
 # ------------------------------------------------------------------ the wider photo
 
 def astc(img: np.ndarray, path):
@@ -404,7 +142,7 @@ def astc(img: np.ndarray, path):
 
 
 def step_wide(log):
-    """photo_mid (FINE box) and photo_far (MID box), with colours made up from the land where the survey stops."""
+    """photo_far (MID box), with colours made up from the land where the survey stops."""
     import re
     from PIL import Image
     from scipy.ndimage import distance_transform_edt, gaussian_filter
@@ -412,7 +150,7 @@ def step_wide(log):
     files = sorted(B.CACHE.glob("ortho_Aerial-2023-RGB_*_2.5.jpg"))
     heads = json.loads((B.CACHE / "rasters.json").read_text())
     done = {}
-    for name, box, px in (("mid", B.FINE10, (4096, 3724)), ("far", B.MIDBOX, (2048, 2252))):
+    for name, box, px in (("far", B.MIDBOX, (2048, 2252)),):
         w, s, e, n = box
         out = np.zeros((px[1], px[0], 3), np.float32); have = np.zeros(px[::-1], bool)
         mx, my = (e - w) / px[0], (n - s) / px[1]
@@ -487,7 +225,8 @@ def step_course(log):
              (turn[1], "hairpin", "Hairpin 1"), (s1, "summit", "Passo dello Stelvio")]
     today = date.today().isoformat()
     alps = dict(tileM=T, corridor="corridor.bin", tiles="tiles.bin", trees="trees.bin", buildings="buildings.bin", photoDir="photo",
-                photoGutterPx=8, photoMid=heads["photos"]["mid"], photoFar=heads["photos"]["far"], sky="sky.u8",
+                photoGutterPx=8, photoFar=heads["photos"]["far"], sky="sky.u8", cover="cover.bin",
+                range=dict(file="range.bin", look="range_look.tex", lie="range_lie.tex", light="range_light.tex"),
                 hairpins=[dict(number=int(num), s=float(s), side=1 if sg > 0 else -1, elevM=round(float(z[int(s)]), 1))
                           for num, s, sg in r.hairpins])
     alps["onward"] = onward()

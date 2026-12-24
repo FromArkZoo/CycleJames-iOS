@@ -95,8 +95,8 @@ enum AlpsShaders {
 
     // MARK: Ground
 
-    /// Texture channel 1: (sky seen, carries its own colour), 2: that colour's red and green, 3: its blue and the metres of
-    /// ploughed snow on it. Only the verges carry them all.
+    /// Texture channel 1: sky seen, and how readily snow lies there; 2: the verges' own colour, red and green, or the share of the
+    /// ground under trees; 3: the verges' blue, and the metres of ploughed snow on them.
     static let groundGeometry = """
     #pragma varyings
     float3 wpos;
@@ -110,38 +110,86 @@ enum AlpsShaders {
     out.own = float4(_geometry.texcoords[1], _geometry.texcoords[2]);
     """
 
-    /// The wide ground alone: the lie of the two pictures' land, and their colours.
+    /// The wide ground alone: the lie of the land in its picture, and its colours.
     private static let groundRelief = """
-    if (abs(photoMode) < 0.5) {
-        float2 a = wp.xz * photoUV.xy + photoUV.zw, b = wp.xz * farUV.xy + farUV.zw;
-        float2 ea = min(a, 1.0 - a), eb = min(b, 1.0 - b);
-        float inA = alS(0.0, 0.015, min(ea.x, ea.y)), inB = alS(0.0, 0.03, min(eb.x, eb.y));
-        float3 k = mix(gravelTex.sample(cl, b).rgb, grassTex.sample(cl, a).rgb, inA);
+    float2 pq = wp.xz * photoUV.xy + photoUV.zw, pe = min(pq, 1.0 - pq);
+    float inside = alS(0.0, 0.03, min(pe.x, pe.y));
+    {
+        float3 k = reliefTex.sample(cl, pq).rgb;
         float2 h = k.rg * 2.0 - 1.0;
-        wn = normalize(mix(wn, float3(h.x, sqrt(max(1.0 - dot(h, h), 0.02)), h.y), max(inA, inB)));
-        stands = mix(0.5, k.b, max(inA, inB));
+        wn = normalize(mix(wn, float3(h.x, sqrt(max(1.0 - dot(h, h), 0.02)), h.y), inside));
+        stands = mix(0.5, k.b, inside);
     }
     """
     private static let groundPictures = """
     {
-        float2 a = wp.xz * photoUV.xy + photoUV.zw, b = wp.xz * farUV.xy + farUV.zw;
-        float2 ea = min(a, 1.0 - a), eb = min(b, 1.0 - b);
         float n0 = alFbm(wp.xz * 0.0013), n1 = alFbm(wp.xz * 0.011);
         float hz = wp.y + (n0 - 0.5) * 380.0;
         float3 made = mix(float3(0.085, 0.120, 0.045), float3(0.020, 0.036, 0.016), alS(0.96, 0.90, up + (n1 - 0.5) * 0.10) * (1.0 - alS(1950.0, 2250.0, hz)));
         made = mix(made, float3(0.20, 0.185, 0.155), max(alS(2200.0, 2650.0, hz), alS(0.80, 0.62, up))) * (0.75 + 0.5 * n1);
-        float3 fr = mix(made, farTex.sample(cl, b).rgb, alS(0.0, 0.03, min(eb.x, eb.y)));
-        ph = mix(fr, photoTex.sample(cl, a).rgb, alS(0.0, 0.015, min(ea.x, ea.y)));
+        ph = mix(made, photoTex.sample(cl, pq).rgb, inside);
     }
     """
 
-    /// The near ground alone, as far as it goes: the thin and stony places of a pasture, 15 m of them and again at 70.
+    /// The near ground alone: what kind of ground lies where, before any of it is drawn. The photo says how green a place is as a
+    /// whole; close by that is turf here and stones there, not something in between.
+    private static let groundKinds = """
+    float fine = 1.0 - alS(500.0, 1100.0, dist);
+    float trees = photoMode > 0.5 ? in.own.r : 0.0;
+    trees = alS(0.18, 0.62, trees + (alFbm(wp.xz * 0.23) - 0.5) * 0.5);
+    float4 crop = fieldTex.sample(rp, float2(wp.x * 0.94 + wp.z * 0.34, wp.z * 0.94 - wp.x * 0.34) / 50.0, 1);
+    float patchy = (alFbm(wp.xz * 0.31 + 47.0) - 0.5) * 1.5 + (alNoise(wp.xz * 2.3) - 0.5) * 0.35 * (1.0 - alS(60.0, 200.0, dist)) + (crop.b - 0.5) * 0.5;
+    green = mix(green, alS(0.34, 0.50, green + patchy * 0.75 * (1.0 - green * green)), fine * 0.85);
+    // Rocks come through the turf where it is steep or thin.
+    float crops = fine * max(alS(0.95, 0.82, up), 0.7 * (1.0 - green)) * alS(0.40, 0.60, alFbm(wp.xz * 0.017 + 3.0) + 0.12) * (1.0 - 0.6 * trees);
+    float bare = crops * alS(0.52, 0.66, crop.a);
+    green *= 1.0 - bare;
+    float3 stone = float3(1.09, 0.99, 0.82) * min(lum, 0.13 + 0.25 * max(lum - 0.13, 0.0));
+    ph = mix(ph, mix(stone, float3(0.80, 1.0, 0.36) * (min(lum, 0.10) / 0.911), green), 0.75 * fine);
+    lum = dot(ph, float3(0.2126, 0.7152, 0.0722));
+    """
+
+    /// The near ground alone, from there to a few hundred metres.
     private static let groundMiddle = """
-    float past = (wGrass + 0.7 * wGravel) * (1.0 - alS(500.0, 1100.0, dist));
+    float past = (wGrass + 0.7 * wGravel) * fine;
     if (past > 0.02) {
-        float3 thin = mix(float3(1.0), alCoat(coatTex, wp.zx / 15.0 + 0.37, 1), 0.80);
-        thin *= mix(float3(1.0), alCoat(coatTex, float2(wp.x + wp.z, wp.z - wp.x) / 97.0, 1), 0.55);
+        float3 thin = mix(float3(1.0), alCoat(coatTex, wp.zx / 15.0 + 0.37, 1), 0.85);
+        thin *= mix(float3(1.0), alCoat(coatTex, float2(wp.x + wp.z, wp.z - wp.x) / 97.0, 1), 0.6);
+        thin *= 1.0 + (alFbm(wp.xz * 1.1 + 7.0) - 0.5) * 1.3 * (1.0 - alS(90.0, 330.0, dist));
+        // (Against a meadow's green its bare spots are violet: on gravel only how light it is counts.)
+        thin = mix(float3(dot(thin, float3(0.2126, 0.7152, 0.0722))), thin, wGrass);
         ph *= mix(float3(1.0), thin, past);
+        // Generations of cows have trodden the steeper pastures into steps along the slope.
+        float cows = wGrass * alS(0.955, 0.90, up) * alS(0.66, 0.76, up) * (1.0 - alS(220.0, 520.0, dist)) * alS(0.42, 0.60, alFbm(wp.xz * 0.021 + 13.0)) * (1.0 - trees);
+        if (cows > 0.02) {
+            float t = fract(wp.y / 1.15 + (alFbm(wp.xz * 0.06) - 0.5) * 7.0 + (alFbm(wp.xz * 0.35) - 0.5) * 1.1);
+            float tread = alS(0.0, 0.22, t) * alS(0.60, 0.34, t) * alS(0.35, 0.6, alFbm(wp.xz * 0.27 + 61.0) + 0.1);
+            ph = mix(ph, float3(0.105, 0.088, 0.055), tread * cows * 0.55);
+            n = normalize(n + float3(wn.x, 0.0, wn.z) * (alS(0.55, 0.8, t) - tread) * cows * 0.9);
+        }
+    }
+    if (crops > 0.02) {
+        n = normalize(n + float3(crop.r - 0.5, 0.0, 0.5 - crop.g) * 1.9 * crops);
+        ph = mix(ph, ph * clamp(alCoat(coatTex, float2(wp.x * 0.94 + wp.z * 0.34, wp.z * 0.94 - wp.x * 0.34) / 50.0, 4), 0.2, 2.4), crops * 0.65);
+        ph = mix(ph, float3(0.150, 0.142, 0.126) * (0.45 + 1.1 * crop.b), bare * 0.7);
+    }
+    // Under trees: needles, moss and bilberry, in half the light.
+    if (trees > 0.01) {
+        float m = alFbm(wp.xz * 0.19 + 5.0), f = alFbm(wp.xz * 0.61 + 29.0);
+        float3 litter = mix(float3(0.050, 0.040, 0.023), float3(0.031, 0.042, 0.014), alS(0.36, 0.52, 0.6 * m + 0.4 * f));
+        litter *= mix(float3(1.0), alCoat(coatTex, wp.xz / 2.1, 5), 1.0 - alS(30.0, 160.0, dist)) * (0.45 + 1.1 * f);
+        // (Mossy stones and hummocks among it: the hillside from the air again, a third the size.)
+        litter *= mix(float3(1.0), clamp(alCoat(coatTex, float2(wp.x * 0.5 - wp.z * 0.87, wp.z * 0.5 + wp.x * 0.87) / 19.0, 4), 0.25, 2.2), 0.8 * fine);
+        ph = mix(ph, litter, trees * (1.0 - 0.8 * wRock) * 0.88);
+        occ *= 1.0 - 0.45 * trees;
+    }
+    if (steep > 0.01 && fine > 0.01) {
+        // Walls of rock keep their beds and joints as far as one sees them.
+        bool east = abs(wn.x) > abs(wn.z);
+        float2 side = float2(east ? wp.z : wp.x, -wp.y + dot(wp.xz, float2(0.10, -0.06)));
+        float4 r0 = grainTex.sample(rp, side / 57.0, 2);
+        ph *= mix(1.0, 0.42 + 1.16 * r0.b, steep * fine);
+        n = normalize(n + float3(east ? 0.0 : r0.r - 0.5, r0.g - 0.5, east ? r0.r - 0.5 : 0.0) * steep * fine * 1.5);
     }
     """
 
@@ -152,14 +200,16 @@ enum AlpsShaders {
         float3 coat = float3(0.0), lean = float3(0.0);
         if (wGrass > 0.02) {
             float2 q = wp.xz / 2.4;
-            g1 = grassTex.sample(rp, q);
+            g1 = grainTex.sample(rp, q, 0);
             coat += wGrass * alCoat(coatTex, q, 0);
             lean += float3(g1.r - 0.5, 0.0, 0.5 - g1.g) * (2.6 * wGrass);
         }
         if (wGravel > 0.02) {
             float2 q = wp.xz / 2.0;
-            s1 = gravelTex.sample(rp, q);
-            coat += wGravel * alCoat(coatTex, q, 3) * (0.75 + 0.5 * gravelTex.sample(rp, wp.zx / 11.0 + 0.61).b);
+            s1 = grainTex.sample(rp, q, 1);
+            // (The scan's stones are pink and blue: these are grey.)
+            float3 c = alCoat(coatTex, q, 3);
+            coat += wGravel * mix(c, float3(dot(c, float3(0.2126, 0.7152, 0.0722))), 0.7) * (0.75 + 0.5 * grainTex.sample(rp, wp.zx / 11.0 + 0.61, 1).b);
             lean += float3(s1.r - 0.5, 0.0, 0.5 - s1.g) * (2.0 * wGravel);
         }
         if (wRock > 0.02) {
@@ -196,8 +246,96 @@ enum AlpsShaders {
     }
     """
 
-    /// The colours of the scanned surfaces (bake_scans.py): turf, thin turf with stones, rock, broken stone, each as a share of
-    /// its own mean, to be laid over the colour the ground has there.
+    private static let groundLedges = """
+    float mid = 1.0 - alS(200.0, 1500.0, dist);
+    float ledge = mid * max(steep, max(wRock * 0.9, wGravel * 0.55));
+    if (ledge > 0.01) {
+        // Rock keeps its detail far out: ledges tens of metres across.
+        bool east = abs(wn.x) > abs(wn.z);
+        float2 side = float2(east ? wp.z : wp.x, -wp.y);
+        float4 r0 = rockTex.sample(rp, side / 31.0);
+        ph *= 1.0 + (r0.b - 0.5) * 2.1 * ledge;
+        n = normalize(n + (float3(east ? 0.0 : r0.r - 0.5, r0.g - 0.5, east ? r0.r - 0.5 : 0.0)) * ledge * 1.1);
+    }
+    """
+
+    /// Snow on the wide ground, by its height and slope alone.
+    private static let groundFarSnow = """
+    float sn = alFbm(wp.xz * 0.021);
+    // The far terrain's facets are smoother than its cliffs: broken ground sheds snow by streaks and ribs.
+    float crag = 0.0;
+    float far = alS(250.0, 900.0, dist) * step(1700.0, wp.y);
+    if (far > 0.01) {
+        float2 q = float2(dot(wp.xz, normalize(float2(wn.z, -wn.x) + 1e-4)), wp.y * 0.55);
+        float4 rk = rockTex.sample(rp, q / 210.0), rl = rockTex.sample(rp, q.yx / 640.0 + 0.3);
+        float rib = alFbm(q * float2(0.021, 0.006)) * 0.45 + alFbm(wp.xz * 0.009) * 0.25 + alFbm(q * float2(0.11, 0.045) + 9.0) * 0.30;
+        float tilt = alS(0.94, 0.70, up);
+        // Faces steeper than snow will lie on, and the ribs the wind sweeps bare; the gullies between stay full.
+        // Its edge is torn by gullies that run down the slope, and its ledges hold snow in lines across it; both fade out where
+        // they would be finer than the picture.
+        float close = alS(7000.0, 2500.0, dist);
+        // (Along x and z, not along the slope: that turns with it, and this far from the origin fine detail would swirl.)
+        float face = alS(0.25, 0.75, wn.x * wn.x / max(wn.x * wn.x + wn.z * wn.z, 1e-4));
+        float gully = clamp((mix(alFbm(float2(wp.x * 0.050, wp.y * 0.016) + 5.0), alFbm(float2(wp.z * 0.050, wp.y * 0.016) + 5.0), face) - 0.5) * 3.2, -1.0, 1.0);
+        float chip = clamp((alFbm(wp.xz * 0.13 + 71.0) - 0.5) * 3.2, -1.0, 1.0) * close;
+        float ledge = alS(0.50, 0.64, alFbm(float2((wp.x + wp.z) * 0.020, wp.y * 0.13) + 33.0) + chip * 0.05) * mix(0.55, 1.0, close);
+        float bare = alS(0.83, 0.67, up + (rib - 0.5) * 0.30 + gully * 0.15 + chip * 0.08 - (stands - 0.5) * 0.6 + (rk.b - 0.5) * 0.25);
+        crag = far * max(bare, tilt * saturate((rib - 0.42) * 2.0 + (0.5 - rk.b) * 1.3 + (stands - 0.5) * 1.6 + (0.10 - lum) * 0.8));
+        crag *= 1.0 - 0.75 * ledge * alS(0.45, 0.75, up);
+        n = normalize(n + float3(wn.x, 0.0, wn.z) * ((rk.b - 0.5) * 1.6 + (rl.b - 0.5) * 1.4) * far * tilt + float3(rk.r - 0.5, 0.0, rk.g - 0.5) * 0.7 * far * tilt);
+        ph *= mix(1.0, 0.72 + 0.9 * rk.b * rib, far * tilt);
+        // Bare rock up here is dark gneiss and grey dolomite, streaked with wet.
+        ph = mix(ph, float3(0.120, 0.114, 0.106) * (0.45 + 1.2 * rk.b) * (0.75 + 0.5 * rib) * (1.0 + 0.30 * gully + 0.35 * chip), crag * 0.80);
+    }
+    float cover = (1.0 - 0.92 * alS(0.35, 0.75, crag)) * (wp.y < 1750.0 ? 0.0 : alSnow(wp.y, up, sn, saturate(0.75 - hgt * 0.8 + (macro - 0.5) * 0.7)));
+    cover = max(cover, alS(0.03, 0.22, in.own.a));
+    if (cover > 0.003) {
+        float4 w1 = snowTex.sample(rp, wp.xz / 2.5), w2 = snowTex.sample(rp, wp.zx / 21.0);
+        float3 white = float3(0.80, 0.84, 0.89) * (0.90 + 0.20 * w2.b + (w1.b - 0.5) * 0.5 * near);
+        float glint = step(0.9925, w1.a) * near * (1.0 - alStorm(wp.y));
+        ph = mix(ph, white + glint, cover);
+        float2 d = ((w1.rg - 0.5) * 0.55 * near + (w2.rg - 0.5) * 0.8 * mid) * cover;
+        n = normalize(mix(n, wn, cover * mix(0.75, 0.30, far)) + float3(d.x, 0.0, -d.y));
+        rough = mix(rough, 0.72, cover);
+        occ = mix(occ, 1.0, cover * 0.8);
+    }
+    """
+
+    /// Snow on the near ground, where the mountains' own has it too (`AlpsRange`): `in.info.y`, 0.5 its edge. Stones, tufts and
+    /// rocks come through it where it is thin; the wind has cut it into waves that run with it, from the north-west.
+    private static let groundSnow = """
+    float s = in.info.y;
+    // (The ploughs and the salt keep the verges clear until the storm.)
+    if (photoMode < 0.0) { s -= 0.55 * (1.0 - alS(2020.0, 2400.0, wp.y)); }
+    if (wp.y > 1650.0 && s > 0.02) {
+        s += (alFbm(wp.xz * 0.060 + 19.0) - 0.5) * 0.26 + (alFbm(wp.xz * 0.37) - 0.5) * 0.30 + (0.5 - hgt) * 0.40 * near;
+        s -= crops * (alS(0.50, 0.95, crop.a) * 0.60) + 0.10 * trees + 0.25 * steep;
+    }
+    float soft = clamp(dist * 1.6e-4, 0.035, 0.11);
+    // Along its edge the ground is dark with melt.
+    ph *= 1.0 - 0.38 * alS(0.30, 0.5 - soft, s) * step(1650.0, wp.y);
+    float cover = max(alS(0.5 - soft, 0.5 + soft, s), alS(0.03, 0.22, photoMode < 0.0 ? in.own.a : 0.0));
+    if (cover > 0.003) {
+        float2 wind = float2(wp.x + wp.z, wp.z - wp.x) * 0.7071;
+        float4 w1 = fieldTex.sample(rp, wp.xz / 2.5, 0), w2 = fieldTex.sample(rp, wind / float2(17.0, 5.5), 0), w3 = fieldTex.sample(rp, wind.yx / float2(38.0, 90.0) + 0.3, 0);
+        float waves = 1.0 - alS(350.0, 1100.0, dist);
+        float3 white = float3(0.80, 0.84, 0.89) * (1.0 + (w1.b - 0.5) * 0.5 * near + (w2.b - 0.5) * 0.36 * waves + (w3.b - 0.5) * 0.30);
+        // Thin, it is glazed and grey.
+        white *= mix(0.84, 1.0, saturate((s - 0.5) * 4.0));
+        float glint = step(0.9925, w1.a) * near * (1.0 - alStorm(wp.y));
+        ph = mix(ph, white + glint, cover);
+        float2 a = (w2.rg - 0.5) * float2(0.45, 1.25) * waves, b = (w3.rg - 0.5) * float2(1.0, 0.5);
+        float2 d = float2(a.x + a.y + b.y - b.x, a.x - a.y + b.x + b.y) * 0.7071 + (w1.rg - 0.5) * float2(0.55, -0.55) * near;
+        // (Under cloud nothing else would show the waves.)
+        ph *= 1.0 + 0.5 * cover * alStorm(wp.y) * dot(d, AL_SUN.xz);
+        n = normalize(mix(n, normalize(wn + float3(d.x, 0.0, d.y) * 0.85), cover));
+        rough = mix(rough, 0.72, cover);
+        occ = mix(occ, 1.0, cover * 0.8);
+    }
+    """
+
+    /// The colours of the scanned surfaces (bake_scans.py): turf, thin turf with stones, rock, broken stone, a slope with rocks in
+    /// it, a wood's floor, each as a share of its own mean, to be laid over the colour the ground has there.
     static let coatLib = """
 
     #ifndef AL_COAT
@@ -210,23 +348,18 @@ enum AlpsShaders {
 
     """
 
-    /// `photoMode`: 1 its own tile in `photoTex`, 0 the wide pictures (`photoTex` the nearer), -1 the colour in its vertices.
-    /// (SceneKit takes eight textures of ours a material, and no more: this has eight. So the wide ground, too far for blades and
-    /// pebbles, has the relief of the two pictures' land (`AlpsRelief`) in `grassTex` and `gravelTex`; and the near ground,
-    /// which needs no far picture, has the scans' colours there: `coatTex`, see `AlpsMaterials.coats`.)
+    /// `photoMode`: 1 its own tile in `photoTex`, 0 the wide picture, -1 the colour in its vertices. (SceneKit takes eight
+    /// textures of ours a material, and no more: the near ground has eight.)
     static func groundSurface(wide: Bool) -> String { texLib + sunLib + coatLib + """
 
     #pragma arguments
     \(sunArgs)
     texture2d<float> noiseTex;
     texture2d<float> photoTex;
-    \(wide ? "texture2d<float> farTex;" : "texture2d_array<float> coatTex;")
-    texture2d<float> grassTex;
+    \(wide ? "texture2d<float> reliefTex;" : "texture2d_array<float> coatTex;\ntexture2d_array<float> grainTex;\ntexture2d_array<float> fieldTex;")
+    \(wide ? "texture2d<float> snowTex;" : "")
     texture2d<float> rockTex;
-    texture2d<float> gravelTex;
-    texture2d<float> snowTex;
     float4 photoUV;
-    float4 farUV;
     float photoMode;
     float detailReach;
     #pragma body
@@ -254,6 +387,7 @@ enum AlpsShaders {
     float steep = alS(0.80, 0.62, up);
     // Turf's own hue: the picture's is the camera's.
     ph = mix(ph, float3(0.80, 1.0, 0.36) * (lum / 0.911), green * 0.6);
+    \(wide ? "" : groundKinds)
     // How much of each ground lies here.
     float wRock = max(steep, alS(0.90, 0.72, up) * (1.0 - green));
     float wGrass = green * (1.0 - wRock);
@@ -266,7 +400,6 @@ enum AlpsShaders {
     }
     float3 n = wn;
     float occ = 1.0, hgt = 0.5, rough = 0.95;
-    float mid = 1.0 - alS(200.0, 1500.0, dist);
     float macro = alFbm(wp.xz * 0.045);
     if (wGrass > 0.02) {
         // Meadow and pasture are never one green: rich where it's wet, straw where it's thin, dark with dwarf shrubs higher up.
@@ -284,56 +417,10 @@ enum AlpsShaders {
         ph *= 1.0 + wGravel * far * ((m1 - 0.5) * 0.9 + (m2 - 0.5) * 0.9);
         ph = mix(ph, float3(0.060, 0.068, 0.034), wGravel * far * alS(0.56, 0.68, 0.55 * m1 + 0.45 * m2) * 0.60);
     }
-    float ledge = mid * max(steep, max(wRock * 0.9, wGravel * 0.55));
-    if (ledge > 0.01) {
-        // Rock keeps its detail far out: ledges tens of metres across.
-        bool east = abs(wn.x) > abs(wn.z);
-        float2 side = float2(east ? wp.z : wp.x, -wp.y);
-        float4 r0 = rockTex.sample(rp, side / 31.0);
-        ph *= 1.0 + (r0.b - 0.5) * 2.1 * ledge;
-        n = normalize(n + (float3(east ? 0.0 : r0.r - 0.5, r0.g - 0.5, east ? r0.r - 0.5 : 0.0)) * ledge * 1.1);
-    }
+    \(wide ? groundLedges : "")
     \(wide ? "" : groundMiddle)
     \(wide ? "" : groundDetail)
-    // Snow.
-    float sn = alFbm(wp.xz * 0.021);
-    // The far terrain's facets are smoother than its cliffs: broken ground sheds snow by streaks and ribs.
-    float crag = 0.0;
-    float wide = alS(250.0, 900.0, dist) * step(1700.0, wp.y);
-    if (wide > 0.01) {
-        float2 q = float2(dot(wp.xz, normalize(float2(wn.z, -wn.x) + 1e-4)), wp.y * 0.55);
-        float4 rk = rockTex.sample(rp, q / 210.0), rl = rockTex.sample(rp, q.yx / 640.0 + 0.3);
-        float rib = alFbm(q * float2(0.021, 0.006)) * 0.45 + alFbm(wp.xz * 0.009) * 0.25 + alFbm(q * float2(0.11, 0.045) + 9.0) * 0.30;
-        float tilt = alS(0.94, 0.70, up);
-        // Faces steeper than snow will lie on, and the ribs the wind sweeps bare; the gullies between stay full.
-        // Its edge is torn by gullies that run down the slope, and its ledges hold snow in lines across it; both fade out where
-        // they would be finer than the picture.
-        float close = alS(7000.0, 2500.0, dist);
-        // (Along x and z, not along the slope: that turns with it, and this far from the origin fine detail would swirl.)
-        float face = alS(0.25, 0.75, wn.x * wn.x / max(wn.x * wn.x + wn.z * wn.z, 1e-4));
-        float gully = clamp((mix(alFbm(float2(wp.x * 0.050, wp.y * 0.016) + 5.0), alFbm(float2(wp.z * 0.050, wp.y * 0.016) + 5.0), face) - 0.5) * 3.2, -1.0, 1.0);
-        float chip = clamp((alFbm(wp.xz * 0.13 + 71.0) - 0.5) * 3.2, -1.0, 1.0) * close;
-        float ledge = alS(0.50, 0.64, alFbm(float2((wp.x + wp.z) * 0.020, wp.y * 0.13) + 33.0) + chip * 0.05) * mix(0.55, 1.0, close);
-        float bare = alS(0.83, 0.67, up + (rib - 0.5) * 0.30 + gully * 0.15 + chip * 0.08 - (stands - 0.5) * 0.6 + (rk.b - 0.5) * 0.25);
-        crag = wide * max(bare, tilt * saturate((rib - 0.42) * 2.0 + (0.5 - rk.b) * 1.3 + (stands - 0.5) * 1.6 + (0.10 - lum) * 0.8));
-        crag *= 1.0 - 0.75 * ledge * alS(0.45, 0.75, up);
-        n = normalize(n + float3(wn.x, 0.0, wn.z) * ((rk.b - 0.5) * 1.6 + (rl.b - 0.5) * 1.4) * wide * tilt + float3(rk.r - 0.5, 0.0, rk.g - 0.5) * 0.7 * wide * tilt);
-        ph *= mix(1.0, 0.72 + 0.9 * rk.b * rib, wide * tilt);
-        // Bare rock up here is dark gneiss and grey dolomite, streaked with wet.
-        ph = mix(ph, float3(0.120, 0.114, 0.106) * (0.45 + 1.2 * rk.b) * (0.75 + 0.5 * rib) * (1.0 + 0.30 * gully + 0.35 * chip), crag * 0.80);
-    }
-    float cover = (1.0 - 0.92 * alS(0.35, 0.75, crag)) * (wp.y < 1750.0 ? 0.0 : alSnow(wp.y, up, sn, saturate(0.75 - hgt * 0.8 + (macro - 0.5) * 0.7)));
-    cover = max(cover, alS(0.03, 0.22, in.own.a));
-    if (cover > 0.003) {
-        float4 w1 = snowTex.sample(rp, wp.xz / 2.5), w2 = snowTex.sample(rp, wp.zx / 21.0);
-        float3 white = float3(0.80, 0.84, 0.89) * (0.90 + 0.20 * w2.b + (w1.b - 0.5) * 0.5 * near);
-        float glint = step(0.9925, w1.a) * near * (1.0 - alStorm(wp.y));
-        ph = mix(ph, white + glint, cover);
-        float2 d = ((w1.rg - 0.5) * 0.55 * near + (w2.rg - 0.5) * 0.8 * mid) * cover;
-        n = normalize(mix(n, wn, cover * mix(0.75, 0.30, wide)) + float3(d.x, 0.0, -d.y));
-        rough = mix(rough, 0.72, cover);
-        occ = mix(occ, 1.0, cover * 0.8);
-    }
+    \(wide ? groundFarSnow : groundSnow)
     _surface.diffuse = float4(ph, 1.0);
     _surface.roughness = rough;
     _surface.metalness = 0.0;
@@ -342,6 +429,118 @@ enum AlpsShaders {
     \(sunSurface())
     """
     }
+
+    // MARK: The mountains
+
+    /// `AlpsRange.mesh`. Channel 0: the place in its picture; 1: which picture, and metres to one of its points.
+    static let rangeGeometry = """
+    #pragma varyings
+    float3 wpos;
+    float4 place;
+    #pragma body
+    out.wpos = (scn_node.modelTransform * float4(_geometry.position.xyz, 1.0)).xyz;
+    out.place = float4(_geometry.texcoords[0], _geometry.texcoords[1]);
+    """
+
+    /// The mountains from half a kilometre to ten. What is larger than a few metres is measured: colour and snow (`lookTex`), the
+    /// way the ground faces (`lieTex`), sun and sky (`lightTex`), all baked by stelvio_range.py. What is smaller is laid over it:
+    /// on faces a scanned cliff, seen from the side; on slopes thin turf; and the snow's edge follows both.
+    static let rangeSurface = texLib + coatLib + """
+
+    #pragma arguments
+    texture2d<float> noiseTex;
+    texture2d_array<float> lookTex;
+    texture2d_array<float> lieTex;
+    texture2d_array<float> lightTex;
+    texture2d_array<float> grainTex;
+    texture2d_array<float> coatTex;
+    texture2d_array<float> fieldTex;
+    #pragma body
+    constexpr sampler cl(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(8));
+    constexpr sampler rp(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
+    float3 wp = in.wpos;
+    float dist = length(_surface.position);
+    uint layer = uint(in.place.z + 0.5);
+    float chip = alFbm(wp.xz * 0.12 + 71.0) - 0.5;
+    // The picture has a point every few metres, and what grows there no straight or rounded edge: it is looked up a point or two
+    // off, this way and that, as far as scrub and turf go.
+    float2 stray = float2(chip, alNoise(wp.zx * 0.21 + 13.0) - 0.5) * (3.6 / 272.0) * alS(1100.0, 1500.0, wp.y);
+    float4 look = lookTex.sample(cl, in.place.xy + stray, layer, gradient2d(dfdx(in.place.xy), dfdy(in.place.xy)));
+    float2 lie = lieTex.sample(cl, in.place.xy, layer).rg * 2.0 - 1.0;
+    float2 light = lightTex.sample(cl, in.place.xy, layer).rg;
+    float3 wn = normalize(float3(lie.x, sqrt(max(1.0 - dot(lie, lie), 0.02)), lie.y));
+    float up = wn.y;
+    float3 ph = look.rgb;
+    float lum = dot(ph, float3(0.2126, 0.7152, 0.0722));
+    float green = alS(0.16, 0.42, 1.0 - ph.b / max((ph.r + ph.g) * 0.5, 0.004));
+    float snow = (1.0 - look.a) / 0.8;
+    float3 n = wn;
+    float crack = 1.0;
+    // Faces: beds a few metres thick, near level, and the joints across them; again at four times the size for the great walls.
+    float2 w = wn.xz * wn.xz;
+    float face = alS(0.30, 0.70, w.x / max(w.x + w.y, 1e-4));
+    float wood = alS(0.070, 0.036, lum) * green;
+    float rock = alS(0.88, 0.64, up) * (1.0 - 0.55 * green) * (1.0 - wood);
+    if (rock > 0.01) {
+        float bend = (alNoise(wp.xz * 0.006) - 0.5) * 26.0 + dot(wp.xz, float2(0.10, -0.06));
+        float2 a = float2(wp.z, -wp.y - bend), b = float2(wp.x, -wp.y - bend);
+        float4 e1 = grainTex.sample(rp, a / 120.0, 2), s1 = grainTex.sample(rp, b / 120.0, 2);
+        float4 e2 = grainTex.sample(rp, a / 470.0 + 0.31, 2), s2 = grainTex.sample(rp, b / 470.0 + 0.31, 2);
+        float4 t = mix(s1, e1, face), u = mix(s2, e2, face);
+        n += rock * (float3(mix(s1.r - 0.5, 0.0, face), t.g - 0.5, mix(0.0, e1.r - 0.5, face)) * 2.0
+                     + float3(mix(s2.r - 0.5, 0.0, face), u.g - 0.5, mix(0.0, e2.r - 0.5, face)) * 1.1);
+        n = normalize(n);
+        ph *= mix(1.0, (0.15 + 1.70 * t.b) * (0.50 + 1.00 * u.b), rock);
+        crack = mix(1.0, alS(0.10, 0.42, t.b), rock * 0.6);
+        snow += ((t.a - 0.5) * 0.34 + (u.a - 0.5) * 0.30) * rock;
+    }
+    // Slopes: rocks and turf.
+    if (rock < 0.99) {
+        float3 thin = clamp(alCoat(coatTex, float2(wp.x * 0.94 + wp.z * 0.34, wp.z * 0.94 - wp.x * 0.34) / 61.0, 4), 0.2, 2.4) * mix(float3(1.0), alCoat(coatTex, float2(wp.x + wp.z, wp.z - wp.x) / 197.0, 1), 0.5);
+        // (Not from so far that the picture's own length would show, and little of it on the heath above the trees.)
+        ph *= mix(float3(1.0), thin, 0.75 * (1.0 - 0.8 * wood) * (1.0 - rock) * (1.0 - alS(700.0, 2400.0, dist)) * (1.0 - 0.6 * alS(1900.0, 2150.0, wp.y)));
+    }
+    // Woods: tree above tree up the slope, as one sees them from across the valley.
+    if (wood > 0.01) {
+        float tall = wood * alS(0.975, 0.93, up) * (1.0 - alS(1980.0, 2140.0, wp.y + chip * 260.0));
+        if (tall > 0.01) {
+            // Trunks stand up the slope whichever way it faces: drawn from eight sides, the two nearest its own mixed. (Not from its
+            // very own: a coordinate that turns with the slope tears. Even and odd sides each change while the other hides them.)
+            float2 q = lieTex.sample(cl, in.place.xy, layer, bias(2.5)).rg * 2.0 - 1.0;
+            float k = atan2(q.y, q.x) * 2.546479, even = 2.0 * round(k * 0.5), odd = 2.0 * floor(k * 0.5) + 1.0, m = alS(0.3, 0.7, 1.0 - abs(k - odd));
+            float2 da = float2(-sin(even * 0.3926991), cos(even * 0.3926991)), db = float2(-sin(odd * 0.3926991), cos(odd * 0.3926991));
+            float4 a = fieldTex.sample(rp, float2(dot(wp.xz, da), -wp.y) / 110.0, 2), b = fieldTex.sample(rp, float2(dot(wp.xz, db), -wp.y) / 110.0 + 0.37, 2), t = mix(a, b, m);
+            float2 lean = mix((a.r - 0.5) * da, (b.r - 0.5) * db, m);
+            n = normalize(mix(n, normalize(wn + float3(lean.x, t.g - 0.5, lean.y) * 2.2), tall));
+            // (Older and younger stands, so that the picture's own length does not show.)
+            ph *= mix(1.0, (0.15 + 1.75 * t.b) * (0.70 + 0.60 * alNoise(wp.xz * 0.013 + 37.0)), tall);
+            crack = mix(crack, 0.25 + 0.75 * alS(0.12, 0.45, t.a), tall);
+        }
+    }
+    snow += chip * 0.26;
+    float soft = clamp(dist * 2.0e-5, 0.03, 0.10);
+    float cover = alS(0.5 - soft, 0.5 + soft, snow);
+    float rough = 0.95;
+    if (cover > 0.003) {
+        // Snow lies smoother than the ground under it, and the wind has worked it into waves.
+        float2 q = lieTex.sample(cl, in.place.xy, layer, bias(1.0)).rg * 2.0 - 1.0;
+        float3 bed = normalize(float3(q.x, sqrt(max(1.0 - dot(q, q), 0.02)), q.y));
+        float4 w1 = fieldTex.sample(rp, wp.zx / 24.0, 0), w2 = fieldTex.sample(rp, float2(wp.x + wp.z, wp.z - wp.x) / 170.0, 0);
+        float3 white = float3(0.80, 0.84, 0.89) * (0.90 + 0.12 * w1.b + 0.10 * w2.b) * mix(0.88, 1.0, saturate((snow - 0.5) * 3.0));
+        ph = mix(ph, white, cover);
+        float2 d = ((w1.rg - 0.5) * 0.45 + (w2.rg - 0.5) * 0.55) * float2(1.0, -1.0);
+        ph *= 1.0 + 0.5 * cover * alStorm(wp.y) * dot(d, AL_SUN.xz);
+        n = normalize(mix(n, normalize(bed + float3(d.x, 0.0, d.y)), cover));
+        rough = mix(rough, 0.72, cover);
+        crack = mix(crack, 1.0, cover);
+    }
+    _surface.diffuse = float4(ph, 1.0);
+    _surface.roughness = rough;
+    _surface.metalness = 0.0;
+    _surface.ambientOcclusion = light.y * light.y * mix(0.6, 1.0, crack) * alSoft(n, wp.y);
+    _surface.normal = normalize((scn_frame.viewTransform * float4(n, 0.0)).xyz);
+    \(sunShare("light.x * crack"))
+    """
 
     // MARK: Road
 
@@ -633,7 +832,10 @@ enum AlpsShaders {
     /// going to the next: a stand changes over tree by tree and none of them at a stroke. The far pictures and the grass thin
     /// out to nothing the same way, each at a distance of its own.
     /// Pictures (`kind` 1) turn to face the eye: along x they stand to the side of their foot; the normal holds the side, the
-    /// height (0-1) and half the width. Grass (2) grows out of the ground: channel 3 holds its height in place of the snow.
+    /// height (0-1) and half the width, channel 1 the width of one view, channel 3 how the tree is turned in place of the snow.
+    /// The views were taken from six sides, and the one shown is the side the eye is on: a tree is the same one near by and far
+    /// off, and turns as it is passed. Halfway between two views they share the picture's points between them.
+    /// Grass (2) grows out of the ground: its normal holds its hue, channel 3 its height in place of the snow.
     static let plantGeometry = lib + """
 
     #pragma arguments
@@ -647,10 +849,11 @@ enum AlpsShaders {
     #pragma varyings
     float3 wpos;
     float2 occ;
-    float2 tone;
+    float3 hue;
     float2 puv;
     float3 wnrm;
     float4 part;
+    float2 view;
     #pragma body
     float2 foot = _geometry.texcoords[2];
     float3 eye = scn_frame.inverseViewTransform[3].xyz;
@@ -663,6 +866,9 @@ enum AlpsShaders {
     float from = reachNear < 0.0 ? 1.0 : alS(reachNear - bandNear, reachNear + bandNear, d);
     float to = 1.0;
     float push = 0.22;
+    // No two trees are the same green.
+    float3 hue = tn.x * mix(float3(0.92, 0.98, 1.08), float3(1.10, 1.02, 0.88), own);
+    float2 view = float2(0.0);
     if (kind > 1.5) {
         float end = reachFar * (0.42 + 0.58 * own);
         float k = 1.0 - alS(end * 0.70, end, d);
@@ -671,6 +877,8 @@ enum AlpsShaders {
         to = k > 0.01 ? 1.0 : 0.0;
         tn.y = 0.6;
         push = 0.02;
+        hue = nn;
+        nn = float3(0.0, 1.0, 0.0);
     } else if (kind > 0.5) {
         float end = reachFar * (0.70 + 0.30 * own);
         to = 1.0 - alS(end * 0.90, end, d);
@@ -678,8 +886,10 @@ enum AlpsShaders {
         float2 r = float2(v.y, -v.x);
         _geometry.position.xz = foot + r * (_geometry.position.x - foot.x);
         push = nn.z * 0.9;
-        float side = nn.x, high = nn.y;
-        nn = float3(r.x, 0.0, r.y) * side * 1.15 + float3(v.x, 0.0, v.y) * 0.62 + float3(0.0, 0.34 + 0.35 * high, 0.0);
+        nn = float3(v.x, 0.0, v.y);
+        view = float2(fract((atan2(v.y, v.x) + tn.y) * 0.15915494 + 1.0) * 6.0, sw.x);
+        tn.y = 1.0;
+        sw.x = 1.0;
     } else {
         to = 1.0 - alS(reachFar - bandFar, reachFar + bandFar, d);
     }
@@ -688,60 +898,84 @@ enum AlpsShaders {
     _geometry.position.xz += float2(sin(t * 1.3 + fw.x + sw.y * 3.0), cos(t * 1.1 + fw.z)) * (sw.y * swayBy * gust);
     out.wpos = (scn_node.modelTransform * float4(_geometry.position.xyz, 1.0)).xyz;
     if (from <= 0.0 || to <= 0.0) { _geometry.position.xyz = float3(foot.x, -9999.0, foot.y); }
-    out.occ = float2(sw.x, own);
-    out.tone = tn;
+    out.occ = float2(sw.x, tn.y);
+    out.hue = hue;
+    out.view = view;
     out.puv = _geometry.texcoords[0];
     out.wnrm = nn;
     out.part = float4(from, to, push, kind);
     """
 
-    static let plantSurface = lib + sunLib + """
+    /// `far`: the pictures' (`kind` 1), or the meshes' and the grass'.
+    static func plantSurface(far: Bool) -> String { lib + sunLib + """
 
     #pragma arguments
     texture2d<float> leafTex;
-    float leafPx;
-    float alphaGain;
+    texture2d<float> leafData;
     float glow;
+    float relief;
     \(sunArgs)
     #pragma body
     // One pattern for every version of a tree: where one leaves a point, the next has it.
     float dots = fract(52.9829189 * fract(dot(floor(in.fragmentPosition.xy), float2(0.06711056, 0.00583715))));
     if (dots >= in.part.y || dots < 1.0 - in.part.x) { discard_fragment(); }
-    constexpr sampler cl(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(4));
-    float2 uv = in.puv;
-    float4 t = leafTex.sample(cl, uv);
-    float2 px = uv * leafPx;
-    float lod = max(0.5 * log2(max(dot(dfdx(px), dfdx(px)), dot(dfdy(px), dfdy(px)))), 0.0);
-    float al = t.a * (1.0 + lod * alphaGain);
-    float3 wp = in.wpos;
+    constexpr sampler cl(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(2));
+    constexpr sampler plain(filter::linear, mip_filter::nearest, address::clamp_to_edge);
+    float2 uv = in.puv, ux = dfdx(uv), uy = dfdy(uv);
+    float3 wp = in.wpos, wn = in.wnrm;
+    \(far ? """
+    float other = fract(52.9829189 * fract(dot(floor(in.fragmentPosition.xy) + float2(37.0, 17.0), float2(0.06711056, 0.00583715))));
+    float k = floor(in.view.x);
+    k += other < alS(0.32, 0.68, in.view.x - k) ? 1.0 : 0.0;
+    uv.x += (k > 5.5 ? 0.0 : k) * in.view.y;
+    ux *= 0.75; uy *= 0.75;
+    float4 t = leafTex.sample(cl, uv, gradient2d(ux, uy));
+    if (t.a < 0.44) { discard_fragment(); }
+    // How the needles lie in the picture: to its right, up in it, and towards the eye.
+    float3 d = leafData.sample(plain, uv, gradient2d(ux, uy)).rgb;
+    float2 lean = d.xy * 2.0 - 1.0;
+    float3 v = wn;
+    wn = wn * sqrt(max(1.0 - dot(lean, lean), 0.05)) + float3(wn.z, 0.0, -wn.x) * lean.x + float3(0.0, lean.y + 0.18, 0.0);
+    wn = normalize(wn);
+    float deep = mix(0.22, 1.10, d.z), snowy = 0.40;
+    """ : """
+    float3 px = dfdx(wp), py = dfdy(wp);
+    float3 g = normalize(cross(px, py)), v = normalize(scn_frame.inverseViewTransform[3].xyz - wp);
+    float4 t = leafTex.sample(cl, uv, gradient2d(ux, uy));
     // A card seen along its edge is a smear: it goes, and those that face the eye stay.
-    if (in.part.w < 0.5) {
-        float3 g = normalize(cross(dfdx(wp), dfdy(wp))), v = normalize(wp - scn_frame.inverseViewTransform[3].xyz);
-        al *= alS(0.05, 0.30, abs(dot(g, v)));
-    }
-    // From afar needles and gaps fall within one point: a ragged edge, not a solid board.
-    float rag = fract(52.9829189 * fract(dot(floor(in.fragmentPosition.xy) + float2(37.0, 17.0), float2(0.06711056, 0.00583715))));
-    if (al < 0.44 + (rag - 0.5) * 0.46 * saturate(lod * 0.5 - 0.3)) { discard_fragment(); }
-    float3 wn = normalize(in.wnrm);
-    // No two trees are the same green.
-    float3 c = t.rgb * in.tone.x * mix(float3(0.90, 0.97, 1.10), float3(1.13, 1.03, 0.84), in.occ.y);
-    float ao = in.occ.x;
+    float al = t.a * alS(0.04, 0.26, abs(dot(g, v)));
+    // Grass begins at no straight line: its foot is ragged, or a bank would look tiled with it. (`occ` runs from 0.42 there to 1.)
+    if (in.part.w > 1.5) { al *= alS(0.12, 0.34, (in.occ.x - 0.42) * 1.724 + 0.46 * alNoise(wp.xz * 7.0)); }
+    if (al < 0.44) { discard_fragment(); }
+    // How the needles and leaves lie in the picture: to its right, up in it, and towards the eye.
+    float3 d = leafData.sample(plain, uv, gradient2d(ux, uy)).rgb;
+    float2 lean = d.xy * 2.0 - 1.0;
+    float3 a = cross(py, g), b = cross(g, px);
+    float3 right = normalize(a * ux.x + b * uy.x), up = -normalize(a * ux.y + b * uy.y);
+    wn = normalize(normalize(wn) + (right * lean.x + up * lean.y + (dot(g, v) < 0.0 ? -g : g) * 0.25) * relief);
+    float deep = mix(0.42, 1.12, d.z) * mix(0.80, 1.0, in.occ.x), snowy = 0.02;
+    """)
+    float ao = in.occ.x * d.z;
+    float3 c = t.rgb * in.hue;
     if (wp.y > 1800.0) {
-        float snow = alS(1860.0, 2380.0, wp.y + (alNoise(wp.xz * 0.02) - 0.5) * 90.0) * in.tone.y;
+        float snow = alS(1820.0, 2280.0, wp.y + (alNoise(wp.xz * 0.02) - 0.5) * 90.0) * in.occ.y;
         float n = alNoise(wp.xz * 9.0 + wp.y * 7.0);
-        c = mix(c, float3(0.78, 0.82, 0.88), alS(1.02 - 0.95 * snow, 1.42 - 0.95 * snow, 0.42 * saturate(wn.y + 0.25) + 0.33 * ao + 0.42 * n) * alS(0.0, 0.08, snow) * 0.94);
+        // It lies on what faces up, and leaves the undersides green.
+        float lies = 0.55 * saturate(wn.y * 0.9 + snowy) + 0.20 * d.z + 0.36 * n;
+        c = mix(c, float3(0.78, 0.82, 0.88), alS(1.10 - 0.82 * snow, 1.42 - 0.82 * snow, lies) * alS(0.0, 0.08, snow) * 0.94);
     }
-    float3 V = -(scn_frame.inverseViewTransform * float4(normalize(_surface.position), 0.0)).xyz;
     // Cards bend their light to the crown, both faces alike.
-    if (dot(wn, V) < -0.35) { wn = normalize(wn + V * 0.6); }
-    _surface.diffuse = float4(c * mix(0.62, 1.0, ao), 1.0);
-    _surface.ambientOcclusion = ao * alSoft(wn, wp.y);
+    if (dot(wn, v) < -0.35) { wn = normalize(wn + v * 0.6); }
+    // Between the needles it is dark, in the sun as well.
+    _surface.diffuse = float4(c * deep, 1.0);
+    // (Light from the lit boughs around finds its way in: the shaded side is dim and never black.)
+    _surface.ambientOcclusion = mix(0.42, 1.25, ao) * alSoft(wn, wp.y);
     _surface.roughness = 0.95;
     _surface.metalness = 0.0;
     _surface.normal = normalize((scn_frame.viewTransform * float4(wn, 0.0)).xyz);
     _surface.fresnel = glow * ao;
     \(sunSurface(push: "in.part.z"))
-    """
+    """ }
 
     // MARK: Sky and snow
 

@@ -4,7 +4,7 @@
 # ///
 """Fetch (and cache) the open data the Stelvio course is baked from. See stelvio_build.py.
 
-    uv run --script scripts/courses/stelvio_fetch.py [dtm] [dsm] [mid] [horizon] [osm] [ortho] [orthomid]
+    uv run --script scripts/courses/stelvio_fetch.py [dtm] [dsm] [mid] [horizon] [osm] [ortho] [orthomid] [south]
 
 Everything is cached under scripts/courses/.cache/stelvio/ and never fetched twice:
   * Provincia Autonoma di Bolzano - Alto Adige, LiDAR DTM and DSM 2.5 m (WCS, EPSG:25832, CC0)
@@ -31,6 +31,7 @@ COPERNICUS = ("https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10
 # UTM 32N boxes (west, south, east, north), metres.
 FINE = (610000, 5152500, 623750, 5165000)   # 2.5 m, 1250 m tiles
 MID = (605000, 5142500, 630000, 5170000)    # 10 m, 5 km tiles (province only)
+SOUTH = (610000, 5145000, 625000, 5152500)  # the Ortler: 2.5 m land and 1 m photo, 1250 m tiles (stelvio_range.py)
 TIFF = lambda b, h: b[:4] in (b"II*\x00", b"MM\x00*")
 IMG = lambda b, h: b[:8] == b"\x89PNG\r\n\x1a\n" or b[:3] == b"\xff\xd8\xff"
 
@@ -108,6 +109,8 @@ def main(what):
         run([(photo, *t, 0.4) for t in jobs])
     if "orthomid" in what:
         run([(photo, *t, 2.5) for t in tiles(MID, 2500)])
+    if "south" in what:
+        run([(coverage, "DigitalTerrainModel-2.5m", *t) for t in tiles(SOUTH, 1250)] + [(photo, *t, 1.0) for t in tiles(SOUTH, 1250)])
     print("fetched:", ", ".join(what), "-", sum(f.stat().st_size for f in CACHE.iterdir()) // 1_000_000, "MB cached")
 
 

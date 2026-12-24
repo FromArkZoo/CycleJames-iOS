@@ -281,7 +281,7 @@ final class AlpsRoad: @unchecked Sendable {
                 // The shoulder: gravel and dust from the road.
                 let dust = walls[r] && d < 0.8 ? 0.85 : 1 - smoothstepF(0.35, 1.3, d)
                 let col = colour(p) * (1 - dust) + SIMD3(0.185, 0.170, 0.140) * dust
-                m.verge.put(p - m.origin, n, SIMD2(sky.at(p.x, p.z), 1), SIMD2(col.x, col.y), SIMD2(col.z, snow[k]))
+                m.verge.put(p - m.origin, n, SIMD2(sky.at(p.x, p.z), sky.snow(p.x, p.z)), SIMD2(col.x, col.y), SIMD2(col.z, snow[k]))
             }
         }
         for r in 0..<(rows.count - 1) {
@@ -413,12 +413,22 @@ final class AlpsRoad: @unchecked Sendable {
     }
 }
 
-/// How much of the sky each spot sees (`sky.u8`), on the near raster's grid.
+/// How much of the sky each spot sees (`sky.u8`), how readily it holds snow and how much of it is under trees (`cover.bin`), on
+/// the near raster's grid.
 struct AlpsSkyView: Sendable {
     let header: CourseFile.RasterHeader
     let bytes: Data
+    /// Two planes: snow, 128 its edge, then trees.
+    private let cover: [UInt8]
 
-    init(url: URL, header: CourseFile.RasterHeader) throws {
+    init(url: URL, cover: URL? = nil, header: CourseFile.RasterHeader) throws {
+        if let cover {
+            let r = try AlpsReader(cover, magic: "CJAV")
+            self.cover = Array(AlpsReader.inflate(r.data.subdata(in: 8..<r.data.count)))
+            guard self.cover.count == 2 * header.cols * header.rows else { throw CourseDataError.badRaster(cover.lastPathComponent) }
+        } else {
+            self.cover = []
+        }
         guard let d = try? Data(contentsOf: url, options: .mappedIfSafe), d.count == header.cols * header.rows else {
             throw CourseDataError.badRaster(url.lastPathComponent)
         }
@@ -430,5 +440,17 @@ struct AlpsSkyView: Sendable {
         let c = Int((Double(x) - header.originEast) / header.cellM), r = Int((header.originNorth + Double(z)) / header.cellM)
         guard c >= 0, r >= 0, c < header.cols, r < header.rows else { return 1 }
         return Float(bytes[bytes.startIndex + r * header.cols + c]) / 255
+    }
+
+    /// `AlpsRange`'s snow (0.5 its edge), and the share of the ground that trees stand over; 0 where nothing is known.
+    func snow(_ x: Float, _ z: Float) -> Float { plane(0, x, z) }
+    func trees(_ x: Float, _ z: Float) -> Float { plane(1, x, z) }
+
+    private func plane(_ k: Int, _ x: Float, _ z: Float) -> Float {
+        let fc = Float((Double(x) - header.originEast) / header.cellM) - 0.5, fr = Float((header.originNorth + Double(z)) / header.cellM) - 0.5
+        guard !cover.isEmpty, fc >= 0, fr >= 0, fc < Float(header.cols - 1), fr < Float(header.rows - 1) else { return 0 }
+        let c = Int(fc), r = Int(fr), tx = fc - Float(c), tz = fr - Float(r), o = (k * header.rows + r) * header.cols + c, w = header.cols
+        let a = Float(cover[o]) * (1 - tx) + Float(cover[o + 1]) * tx, b = Float(cover[o + w]) * (1 - tx) + Float(cover[o + w + 1]) * tx
+        return (a + (b - a) * tz) / 255
     }
 }

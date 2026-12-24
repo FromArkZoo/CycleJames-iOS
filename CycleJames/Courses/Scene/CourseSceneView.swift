@@ -210,7 +210,7 @@ struct CourseSceneView: UIViewRepresentable {
         private var framesSinceAttach = 0
         private var onFirstFrames: (() -> Void)?
         /// Frames drawn before the world counts as ready.
-        private static let warmupFrames = 2
+        private static let warmupFrames = 5
         private var governor: LiveQualityGovernor?
         /// The camera opening up in sunken lanes. Render thread (and attach).
         private let exposure = LaneExposure()

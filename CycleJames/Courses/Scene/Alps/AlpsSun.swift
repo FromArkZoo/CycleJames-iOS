@@ -7,7 +7,7 @@ struct AlpsCaster: @unchecked Sendable {
     enum Kind: UInt32 {
         /// Land, road, walls, houses, boulders.
         case solid = 0
-        /// Whole trees near by and in the middle distance, cut out by their leaves.
+        /// Whole trees near by (which cast nothing themselves: see `draw`) and in the middle distance, cut out by their leaves.
         case near, mid
         /// The trees' pictures, turned to face the sun.
         case picture
@@ -21,6 +21,20 @@ struct AlpsCaster: @unchecked Sendable {
     /// The mesh's middle, from its own origin, and how far it reaches from there.
     let middle: SIMD3<Float>, radius: Float
     var origin = SIMD3<Float>.zero
+}
+
+/// The seconds that changes in the world are timed by.
+enum AlpsClock {
+    #if DEBUG
+    /// Development (`AlpsDebugShots`, -alpsWalk): counted by frames, however long each takes to draw and save.
+    nonisolated(unsafe) static var frames: Int?
+    #endif
+    static var now: Double {
+        #if DEBUG
+        if let frames { return Double(frames) / 60 }
+        #endif
+        return CACurrentMediaTime()
+    }
 }
 
 /// A part of the world with what it casts.
@@ -71,7 +85,9 @@ final class AlpsNode: SCNNode {
 /// frame pays is the look-up. SceneKit's own map is left the one thing that moves, the rider (`AlpsLight`).
 ///
 /// The maps live in one picture of six places. A new one goes into the free place and is swapped in once it is finished; the
-/// place it frees is left alone until no frame that reads it can still be on its way.
+/// place it frees is left alone until no frame that reads it can still be on its way. The new map does not take over at once:
+/// what it shows may have changed (land in finer detail, a tree's own leaves in place of its picture), and shadows that
+/// jump catch the eye. The two are mixed for a moment (`Turn`).
 final class AlpsSunMap: @unchecked Sendable {
     /// Half the width of each map, and half the height it can tell apart, metres. `AlpsShaders.sunLib` has the same.
     static let halves: [Float] = [40, 120, 400, 1400, 4500]
@@ -86,8 +102,7 @@ final class AlpsSunMap: @unchecked Sendable {
     private let work: MTLTexture
     private let device: MTLDevice, queue: MTLCommandQueue
     private let solid, leaf: MTLRenderPipelineState
-    private let foliage, impostor: MTLTexture
-    private let alpha: (foliage: Float, impostor: Float)
+    private let leaves, far: MTLTexture
     private let encoding = DispatchQueue(label: "alps.sun", qos: .userInitiated)
     private let handOver: (near: Float, mid: Float, grass: Float)
 
@@ -97,7 +112,25 @@ final class AlpsSunMap: @unchecked Sendable {
     /// Maps that show something no longer so: where it is seen now, and where it may be later on.
     private var stale: Set<Int> = [], faint: Set<Int> = []
     private var quiet = 0
+    /// When each map was last begun.
+    private var begun = [Double](repeating: -1e9, count: 5)
+    /// Seconds a map that shows something no longer so may go without being drawn again. (Without this the near ones, which
+    /// follow the rider, always came first, and hillsides kept the shadows of land long since changed.)
+    private static let staleS = [0.5, 1, 2.5, 5, 10]
     private var eye = SIMD3<Float>.zero
+
+    /// The map that is giving way: whose, where it lay, and how far its successor has come in, 0-1.
+    ///
+    /// How far is told to the shaders by one texel, the first of the picture, which no map uses: there are a hundred materials
+    /// and more, too many to be told every frame. It runs up in one turn and down in the next, so that the texel already
+    /// holds the start of a turn when the materials hear of it, whichever the GPU sees first.
+    private struct Turn { let level: Int, old: SIMD4<Float>, down: Bool; var share: Float = 0 }
+    private var turn: Turn?, turning = false
+    private var lastTime = 0.0, texelAt = 0
+    private let texels: MTLBuffer
+    /// Seconds a turn takes, by map: the near ones are drawn anew more often.
+    private static let turnS: [Float] = [0.22, 0.38, 0.6, 0.7, 0.7]
+    private static let texelCount = 64, texelStep = 256
 
     private let lock = NSLock()
     private var underway: (level: Int, at: SIMD4<Float>)?
@@ -107,7 +140,7 @@ final class AlpsSunMap: @unchecked Sendable {
     /// Drawn so far (development).
     private(set) var drawn = 0
 
-    init?(device: MTLDevice, size: Int, foliage: MTLTexture, impostor: MTLTexture, alpha: (foliage: Float, impostor: Float), handOver: (near: Float, mid: Float, grass: Float)) {
+    init?(device: MTLDevice, size: Int, leaves: MTLTexture, far: MTLTexture, handOver: (near: Float, mid: Float, grass: Float)) {
         guard let library = Self.library, let queue = device.makeCommandQueue() else { return nil }
         func target(_ w: Int, _ h: Int, _ usage: MTLTextureUsage) -> MTLTexture? {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r16Unorm, width: w, height: h, mipmapped: false)
@@ -128,9 +161,11 @@ final class AlpsSunMap: @unchecked Sendable {
             return try? device.makeRenderPipelineState(descriptor: d)
         }
         guard let texture = target(size * Self.columns, size * Self.rows, .shaderRead), let work = target(size, size, .renderTarget),
-              let solid = pipeline("al_sun_solid"), let leaf = pipeline("al_sun_leaf") else { return nil }
+              let solid = pipeline("al_sun_solid"), let leaf = pipeline("al_sun_leaf"),
+              let texels = device.makeBuffer(length: Self.texelCount * Self.texelStep, options: .storageModeShared) else { return nil }
+        self.texels = texels
         self.device = device; self.queue = queue; self.size = size; self.texture = texture; self.work = work
-        self.solid = solid; self.leaf = leaf; self.foliage = foliage; self.impostor = impostor; self.alpha = alpha; self.handOver = handOver
+        self.solid = solid; self.leaf = leaf; self.leaves = leaves; self.far = far; self.handOver = handOver
     }
 
     /// Where a map for an eye here lies: on whole texels, so that its grid never shifts against the ground.
@@ -162,7 +197,8 @@ final class AlpsSunMap: @unchecked Sendable {
     private static func takes(_ kind: AlpsCaster.Kind, _ level: Int) -> Bool {
         switch kind {
         case .solid: true
-        case .near, .tuft: level == 0
+        case .near: false
+        case .tuft: level == 0
         case .mid: level < 2
         case .picture: level == 1 || level == 2 || level == 3
         }
@@ -173,25 +209,60 @@ final class AlpsSunMap: @unchecked Sendable {
         self.eye = eye
         for q in resting.indices { resting[q].frames -= 1 }
         quiet += 1
+        let strains = (0..<5).map { ($0, strain($0, eye)) }, worst = strains.max { $0.1 < $1.1 }!
+        let now = AlpsClock.now, dt = Float(min(max(now - lastTime, 0), 0.1))
+        lastTime = now
+        if turning, var t = turn {
+            // (Faster when the next map is overdue.)
+            t.share = min(t.share + dt / Self.turnS[t.level] * (worst.1 > 0.85 ? 3 : 1), 1)
+            turn = t
+            if t.share >= 1 { turning = false; resting.append((Int(t.old.w), 4)) }
+        }
+        tell()
         var swapped = AlpsShaders.eyeApart
         lock.lock()
         if finished, let u = underway {
-            if levels[u.level].w >= 0 { resting.append((Int(levels[u.level].w), 4)) }
+            turn = Turn(level: u.level, old: levels[u.level], down: !(turn?.down ?? true))
+            turning = true
             levels[u.level] = u.at
             underway = nil; finished = false
+            log("takes over", u.level, u.at)
             swapped = true
         }
         let busy = underway != nil
         if let k = lost { stale.insert(k); lost = nil }
         lock.unlock()
-        guard !busy else { return swapped }
-        let worst = (0..<5).map { ($0, strain($0, eye)) }.max { $0.1 < $1.1 }!
+        guard !busy, !turning else { return swapped }
         var next: Int?
-        if worst.1 > 0.45 { next = worst.0 } else if quiet > 20, let s = stale.min() { next = s } else if quiet > 300 { next = faint.min() }
+        // (A far map takes its turn right after a near one's, when that has the most slack.)
+        if worst.1 <= 0.5, let s = stale.filter({ now - begun[$0] > Self.staleS[$0] }).max(by: { now - begun[$0] - Self.staleS[$0] < now - begun[$1] - Self.staleS[$1] }) {
+            next = s
+        } else if worst.1 > 0.5 { next = worst.0 } else if quiet > 20, let s = stale.min() { next = s } else if quiet > 300 { next = faint.min() }
         guard let next, let place = free() else { return swapped }
         quiet = 0
         start(next, eye: eye, place: place, casters: casters())
         return swapped
+    }
+
+    #if DEBUG
+    private let logs = ProcessInfo.processInfo.arguments.contains("-alpsSunLog")
+    #endif
+    private func log(_ what: String, _ k: Int, _ at: SIMD4<Float>, _ more: String = "") {
+        #if DEBUG
+        if logs { print(String(format: "alps sun %.2f: map %d %@, place %d, %.0f %.0f", AlpsClock.now, k, what, Int(at.w), at.x, at.y), more) }
+        #endif
+    }
+
+    /// Writes how far the turn has come. Every frame, also between turns: one that iOS drops is made good by the next.
+    private func tell() {
+        let t = turn?.share ?? 1, e = t * t * (3 - 2 * t), v = turn?.down ?? true ? 1 - e : e
+        texelAt = (texelAt + 1) % Self.texelCount
+        texels.contents().storeBytes(of: UInt16((v * 65535).rounded()), toByteOffset: texelAt * Self.texelStep, as: UInt16.self)
+        guard let b = queue.makeCommandBuffer(), let blit = b.makeBlitCommandEncoder() else { return }
+        blit.copy(from: texels, sourceOffset: texelAt * Self.texelStep, sourceBytesPerRow: Self.texelStep, sourceBytesPerImage: Self.texelStep, sourceSize: MTLSize(width: 1, height: 1, depth: 1),
+                  to: texture, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        blit.endEncoding()
+        b.commit()
     }
 
     /// All of them at once, waiting for them: before the world is shown, and after a jump.
@@ -200,6 +271,8 @@ final class AlpsSunMap: @unchecked Sendable {
         encoding.sync {}
         lock.lock(); underway = nil; finished = false; lock.unlock()
         resting = []
+        if turning { turning = false; turn?.share = 1 }
+        tell()
         for k in 0..<5 {
             let m = Self.middle(eye, level: k, size: size)
             levels[k] = SIMD4(m, Float(k))
@@ -209,6 +282,7 @@ final class AlpsSunMap: @unchecked Sendable {
     }
 
     private func free() -> Int? {
+        // (`turning` keeps the sixth place: nothing is drawn meanwhile.)
         let used = Set(levels.map { Int($0.w) } + resting.filter { $0.frames > 0 }.map(\.place))
         resting.removeAll { $0.frames <= 0 }
         return (0..<Self.columns * Self.rows).first { !used.contains($0) }
@@ -216,7 +290,9 @@ final class AlpsSunMap: @unchecked Sendable {
 
     private func start(_ k: Int, eye: SIMD3<Float>, place: Int, casters: [AlpsCaster]) {
         let at = SIMD4(Self.middle(eye, level: k, size: size), Float(place))
+        log("starts", k, at, "strain \(strain(k, eye)) stale \(stale.sorted()) faint \(faint.sorted()); " + (1..<5).map { n in "\(casters.filter { $0.kind.rawValue == UInt32(n) }.count)" }.joined(separator: "/"))
         stale.remove(k); faint.remove(k)
+        begun[k] = AlpsClock.now
         lock.lock(); underway = (k, at); finished = false; lock.unlock()
         encoding.async { [weak self] in
             guard let self else { return }
@@ -235,7 +311,7 @@ final class AlpsSunMap: @unchecked Sendable {
         var right, up, sun: SIMD4<Float>        // the sun's axes; w: the map's middle along them
         var origin: SIMD4<Float>                // w: 1 / half the map's width
         var cut: SIMD4<Float>                   // the eye's x and z, and the distances its trees are drawn between
-        var other: SIMD4<Float>                 // floats a vertex, kind, 1 / half its height, alpha's gain a mip
+        var other: SIMD4<Float>                 // floats a vertex, kind, 1 / half its height
     }
 
     @discardableResult
@@ -256,29 +332,30 @@ final class AlpsSunMap: @unchecked Sendable {
             if state != c.kind {
                 state = c.kind
                 e.setRenderPipelineState(c.kind == .solid ? solid : leaf)
-                if c.kind != .solid { e.setFragmentTexture(c.kind == .picture ? impostor : foliage, index: 0) }
+                if c.kind != .solid { e.setFragmentTexture(c.kind == .picture ? far : leaves, index: 0) }
                 n.cut = SIMD4(eye.x, eye.z, 0, 1e9)
-                // The same trees, each once: whole near by, plainer beyond, their pictures past that.
+                // The same trees, each once: their plainer meshes as far out as those are built (`AlpsStreamer.pick`), which is
+                // past what the second map serves, and their pictures beyond. Never the finest ones: a tree's shadow would
+                // change its shape on the road as the rider came up to it.
                 switch c.kind {
-                case .near: n.cut.w = handOver.near + 6
-                case .mid: n.cut.z = k == 0 ? handOver.near + 6 : 0; n.cut.w = handOver.mid + 10
-                case .picture: n.cut.z = k == 1 ? handOver.mid + 10 : 0
+                case .mid: n.cut.w = handOver.mid + 17
+                case .picture: n.cut.z = k == 1 ? handOver.mid + 17 : 0
                 case .tuft: n.cut.w = handOver.grass
                 default: break
                 }
             }
             n.origin = SIMD4(c.origin, 1 / half)
-            n.other = SIMD4(Float(c.stride), Float(c.kind.rawValue), 1 / Self.depths[k], c.kind == .picture ? alpha.impostor : alpha.foliage)
+            n.other = SIMD4(Float(c.stride), Float(c.kind.rawValue), 1 / Self.depths[k], 0)
             e.setVertexBuffer(c.vertices, offset: 0, index: 0)
             e.setVertexBytes(&n, length: MemoryLayout<Numbers>.stride, index: 1)
-            e.setFragmentBytes(&n, length: MemoryLayout<Numbers>.stride, index: 1)
             e.drawIndexedPrimitives(type: .triangle, indexCount: c.count, indexType: c.wide ? .uint32 : .uint16, indexBuffer: c.indices, indexBufferOffset: 0)
         }
         e.endEncoding()
         guard let blit = b.makeBlitCommandEncoder() else { return nil }
         let p = Int(at.w)
-        blit.copy(from: work, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: size, height: size, depth: 1),
-                  to: texture, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: p % Self.columns * size, y: p / Self.columns * size, z: 0))
+        // (Without the first row and column, which are never looked at: the turn's texel is there.)
+        blit.copy(from: work, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 1, y: 1, z: 0), sourceSize: MTLSize(width: size - 1, height: size - 1, depth: 1),
+                  to: texture, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: p % Self.columns * size + 1, y: p / Self.columns * size + 1, z: 0))
         blit.endEncoding()
         if let done { b.addCompletedHandler { done($0.status == .completed) } }
         drawn += 1
@@ -306,6 +383,9 @@ final class AlpsSunMap: @unchecked Sendable {
     func place(_ m: SCNMaterial) {
         m.setValue(matrix, forKey: "sunMaps")
         m.setValue(NSValue(scnVector4: SCNVector4(levels[4].x, levels[4].y, levels[4].z, levels[4].w)), forKey: "sunWide")
+        // w: its place, + 8 x whose it is, + 64 when the texel runs down; -1: none has ever given way.
+        let old = turn.map { SIMD4($0.old.x, $0.old.y, $0.old.z, $0.old.w + Float(8 * $0.level + ($0.down ? 64 : 0))) } ?? SIMD4(0, 0, 0, -1)
+        m.setValue(NSValue(scnVector4: SCNVector4(old.x, old.y, old.z, old.w)), forKey: "sunOld")
         if AlpsShaders.eyeApart { m.setValue(NSValue(scnVector3: SCNVector3(eye.x, eye.y, eye.z)), forKey: "sunEye") }
     }
 
@@ -335,8 +415,13 @@ final class AlpsSunMap: @unchecked Sendable {
         if (kind != 0) {
             o.uv = float2(p[6], p[7]);
             float2 foot = float2(p[10], p[11]);
-            // A picture's corners stand to the side of its foot along x: turned here to face the sun.
-            if (kind == 3) { q.xz = foot + n.right.xz * (q.x - foot.x); }
+            // A picture's corners stand to the side of its foot along x: turned here to face the sun, and seen from its side.
+            if (kind == 3) {
+                float2 s = normalize(n.sun.xz);
+                q.xz = foot + float2(s.y, -s.x) * (q.x - foot.x);
+                float k = floor(fract((atan2(s.y, s.x) + p[13]) * 0.15915494 + 1.0) * 6.0 + 0.5);
+                o.uv.x += (k > 5.5 ? 0.0 : k) * p[8];
+            }
             float d = length(foot + n.origin.xz - n.cut.xy);
             float far = n.cut.w;
             // Each tuft has a distance of its own, as in the plants' shader (`alHash` there).
@@ -355,11 +440,9 @@ final class AlpsSunMap: @unchecked Sendable {
         return o;
     }
     fragment float4 al_sun_solid(Out in [[stage_in]]) { return float4(saturate(in.h)); }
-    fragment float4 al_sun_leaf(Out in [[stage_in]], constant Numbers &n [[buffer(1)]], texture2d<float> leaf [[texture(0)]]) {
+    fragment float4 al_sun_leaf(Out in [[stage_in]], texture2d<float> leaf [[texture(0)]]) {
         constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge);
-        float2 px = in.uv * float(leaf.get_width());
-        float lod = max(0.5 * log2(max(dot(dfdx(px), dfdx(px)), dot(dfdy(px), dfdy(px)))), 0.0);
-        if (leaf.sample(s, in.uv).a * (1.0 + lod * n.other.w) < 0.44) { discard_fragment(); }
+        if (leaf.sample(s, in.uv).a < 0.44) { discard_fragment(); }
         return float4(saturate(in.h));
     }
     """
@@ -406,7 +489,18 @@ extension AlpsShaders {
             float over = dot(max(mid - h, 0.0), sh) / max(dot(sh, float4(1.0)), 1.0) * 2.0 * Z;
             return mix(crisp, soft, saturate(0.25 + over / (tx * 90.0)));
         }
-        static inline float alSun(texture2d<float> m, float4x4 maps, float4 wide, float N, float3 p, float3 n, float3 eye, float push) {
+        // One map's word, mixed with that of the map it takes over from (`AlpsSunMap.Turn`).
+        static inline float alSunOf(int k, texture2d<float> m, float4x4 maps, float4 wide, float4 old, float H, float Z, float N, float3 p, float3 n, float push) {
+            float s = alSunAt(m, k < 4 ? maps[k] : wide, H, Z, N, p, n, push);
+            int w = int(old.w + 0.5);
+            if (old.w > -0.5 && ((w >> 3) & 7) == k) {
+                float f = m.read(uint2(0)).r;
+                f = w >= 64 ? 1.0 - f : f;
+                if (f < 0.999) { s = mix(alSunAt(m, float4(old.xyz, float(w & 7)), H, Z, N, p, n, push), s, f); }
+            }
+            return s;
+        }
+        static inline float alSun(texture2d<float> m, float4x4 maps, float4 wide, float4 old, float N, float3 p, float3 n, float3 eye, float push) {
             const float H[5] = { \(list(AlpsSunMap.halves)) };
             const float Z[5] = { \(list(AlpsSunMap.depths)) };
             float2 q = abs(float2(dot(p - eye, AL_SR), dot(p - eye, AL_SU)));
@@ -414,9 +508,9 @@ extension AlpsShaders {
             int k = 0;
             while (k < 5 && d > H[k] * \(AlpsSunMap.fades.to)) { k += 1; }
             if (k > 4) { return 1.0; }
-            float s = alSunAt(m, k < 4 ? maps[k] : wide, H[k], Z[k], N, p, n, push);
+            float s = alSunOf(k, m, maps, wide, old, H[k], Z[k], N, p, n, push);
             float t = alS(H[k] * \(AlpsSunMap.fades.from), H[k] * \(AlpsSunMap.fades.to), d);
-            if (t > 0.0) { s = mix(s, k < 4 ? alSunAt(m, k < 3 ? maps[k + 1] : wide, H[k + 1], Z[k + 1], N, p, n, push) : 1.0, t); }
+            if (t > 0.0) { s = mix(s, k < 4 ? alSunOf(k + 1, m, maps, wide, old, H[k + 1], Z[k + 1], N, p, n, push) : 1.0, t); }
             return s;
         }
         #endif
@@ -428,6 +522,7 @@ extension AlpsShaders {
     texture2d<float> sunTex;
     float4x4 sunMaps;
     float4 sunWide;
+    float4 sunOld;
     float sunSize;
 
     """ + (eyeApart ? "float3 sunEye;\n" : "")
@@ -493,8 +588,12 @@ extension AlpsShaders {
     /// The end of a surface stage: `wp` and `wn` the place and which way it faces. The share of the sun goes to the light
     /// stage in a field that physically based materials have no use for.
     static func sunSurface(push: String = "0.0") -> String {
-        "\n_surface.shininess = alSun(sunTex, sunMaps, sunWide, sunSize, wp, wn, \(eyeApart ? "sunEye" : "scn_frame.inverseViewTransform[3].xyz"), \(push));\n" +
-            (hasLightHook ? "" : "_surface.diffuse.rgb *= mix(float3(0.24, 0.27, 0.33), float3(1.0), _surface.shininess);\n")
+        sunShare("alSun(sunTex, sunMaps, sunWide, sunOld, sunSize, wp, wn, \(eyeApart ? "sunEye" : "scn_frame.inverseViewTransform[3].xyz"), \(push))")
+    }
+
+    /// The same for a share known some other way.
+    static func sunShare(_ share: String) -> String {
+        "\n_surface.shininess = \(share);\n" + (hasLightHook ? "" : "_surface.diffuse.rgb *= mix(float3(0.24, 0.27, 0.33), float3(1.0), _surface.shininess);\n")
     }
 
     /// The sun's own light on a surface: SceneKit's (Lambert, GGX), times `alSun`. `_att` is pi times the share SceneKit's
@@ -527,6 +626,6 @@ extension AlpsShaders {
     float aNL = dot(aN, aL);
     float aB = pow(saturate(dot(-_surface.view, aL)), 3.0);
     float3 aE = _light.intensity.rgb * aS;
-    _lightingContribution.diffuse += aE * (saturate(aNL * 0.80 + 0.20) + float3(1.05, 1.15, 0.42) * (0.22 * saturate(0.35 - aNL) + 0.60 * aB) * _surface.fresnel);
+    _lightingContribution.diffuse += aE * (saturate(aNL * 0.80 + 0.20) + float3(0.88, 0.96, 0.42) * (0.22 * saturate(0.35 - aNL) + 0.60 * aB) * _surface.fresnel);
     """
 }

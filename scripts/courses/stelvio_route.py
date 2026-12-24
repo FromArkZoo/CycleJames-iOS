@@ -34,6 +34,8 @@ def load_fine(cov: str) -> np.ndarray:
         if "_x" in f.stem:
             continue
         x0, y0, x1, y1 = map(int, re.findall(r"_(\d+)", f.stem)[-4:])
+        if x0 < w or y0 < s or x1 > e or y1 > n:       # the Ortler's, south of this box
+            continue
         a = tifffile.imread(f).astype(np.float32)
         a[a < -1000] = np.nan
         r, c = int((n - y1) / CELL), int((x0 - w) / CELL)
