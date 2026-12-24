@@ -80,8 +80,11 @@ final class AlpsGround: @unchecked Sendable {
         return build(q, n: n, cell: cell, w: w, true_: h, drawn: h, cover: nil)
     }
 
+    /// The points round one, two steps out.
+    private static let around: [SIMD2<Int>] = (-2...2).flatMap { x in (-2...2).map { SIMD2(x, $0) } }
+
     /// Whether road runs there that the baked land knows nothing of: it is cut out of every point's mesh.
-    private func open(_ q: Square) -> Bool { road?.onwardTiles.contains(q.tile) ?? false }
+    private func open(_ q: Square) -> Bool { road?.unriddenTiles.contains(q.tile) ?? false }
 
     private func tile(_ q: Square, _ g: AlpsLand.Grid, skip: Int) -> (mesh: AlpsMesh, base: Float) {
         // (Tiles further from the road have 5 m land.)
@@ -106,43 +109,49 @@ final class AlpsGround: @unchecked Sendable {
 
     private func build(_ q: Square, n: Int, cell: Float, w: Int, true_ t: [Float], drawn d: [Float], cover: [UInt8]?) -> (mesh: AlpsMesh, base: Float) {
         var m = AlpsMesh(channels: 3)
-        let base = d.min() ?? 0
+        // How far each point near the road lies outside its verges, and which lie under a bridge.
+        var gaps = [Float](repeating: 4, count: cover == nil || road == nil ? 0 : w * w), under = [Bool](repeating: false, count: gaps.count)
+        if let cover, let road {
+            let anywhere = open(q)
+            for r in 1..<(w - 1) {
+                for c in 1..<(w - 1) {
+                    let k = r * w + c
+                    under[k] = road.underBridge(q.x0 + Float(c - 1) * cell, q.z0 + Float(r - 1) * cell) != nil
+                    guard anywhere || under[k] || Self.around.contains(where: { a in
+                        let x = c + a.x, z = r + a.y
+                        return x >= 0 && z >= 0 && x < w && z < w && cover[z * w + x] > 0
+                    }) else { continue }
+                    gaps[k] = road.rim(q.x0 + Float(c - 1) * cell, q.z0 + Float(r - 1) * cell)?.gap ?? 4
+                }
+            }
+        }
+        // The land is sunk under the road's strips, as the bake drew them. Past where they really end it lies as it is: sunk there
+        // too, it left a trench along their edge, and from the road one saw the sky through its near side.
+        var y = d
+        for k in gaps.indices where gaps[k] >= 0 && !under[k] { y[k] = t[k] }
+        let base = y.min() ?? 0
         m.reserve((n + 1) * (n + 1) + 4 * (n + 1), 2 * n * n + 8 * n)
         for r in 0...n {
             for c in 0...n {
                 let k = (r + 1) * w + c + 1
                 let nx = t[k - 1] - t[k + 1], nz = t[k - w] - t[k + w]
                 let x = Float(c) * cell, z = Float(r) * cell
-                m.put(SIMD3(x, d[k] - base, z), simd_normalize(SIMD3(nx, 2 * cell, nz)), SIMD2(sky.at(q.x0 + x, q.z0 + z), sky.snow(q.x0 + x, q.z0 + z)),
+                m.put(SIMD3(x, y[k] - base, z), simd_normalize(SIMD3(nx, 2 * cell, nz)), SIMD2(sky.at(q.x0 + x, q.z0 + z), sky.snow(q.x0 + x, q.z0 + z)),
                       SIMD2(sky.trees(q.x0 + x, q.z0 + z), 0))
             }
         }
         let s = UInt32(n + 1)
-        // How far each point near the road lies outside its verges.
-        var gaps = [Float](repeating: 1, count: cover == nil || road == nil ? 0 : w * w)
-        if let cover, let road {
-            let anywhere = open(q)
-            for r in 1..<(w - 1) {
-                for c in 1..<(w - 1) {
-                    let k = r * w + c
-                    guard anywhere || (-1...1).contains(where: { cover[k + $0] > 0 || cover[k + $0 - w] > 0 || cover[k + $0 + w] > 0 }) else { continue }
-                    gaps[k] = road.rim(q.x0 + Float(c - 1) * cell, q.z0 + Float(r - 1) * cell)?.gap ?? 1
-                }
-            }
-        }
         for r in 0..<n {
             for c in 0..<n {
                 let k = (r + 1) * w + c + 1
-                func put(_ i: UInt32, _ j: UInt32, _ l: UInt32, _ x: Int, _ y: Int, _ z: Int) {
-                    if let road, !gaps.isEmpty, min(gaps[x], gaps[y], gaps[z]) < 1 {
-                        if max(gaps[x], gaps[y], gaps[z]) > -1.8 { stitch(&m, q, base, road, [i, j, l], [t[x], t[y], t[z]]) }
-                    } else {
-                        m.tri(i, j, l)
-                    }
+                func put(_ i: UInt32, _ j: UInt32, _ l: UInt32, _ a: Int, _ b: Int, _ c: Int) {
+                    // (The land gives way within a metre of the verges, and that may be half-way between two points.)
+                    guard let road, !gaps.isEmpty, min(gaps[a], gaps[b], gaps[c]) < 1 + 0.71 * cell || under[a] || under[b] || under[c] else { return m.tri(i, j, l) }
+                    if max(gaps[a], gaps[b], gaps[c]) > -1.8, !stitch(&m, q, base, road, [i, j, l], [a, b, c].map { gaps[$0] < 1 ? t[$0] : y[$0] }) { m.tri(i, j, l) }
                 }
                 let a = UInt32(r) * s + UInt32(c)
                 // Split along the flatter diagonal.
-                if abs(d[k] - d[k + w + 1]) <= abs(d[k + 1] - d[k + w]) {
+                if abs(y[k] - y[k + w + 1]) <= abs(y[k + 1] - y[k + w]) {
                     put(a, a + s, a + s + 1, k, k + w, k + w + 1); put(a, a + s + 1, a + 1, k, k + w + 1, k + 1)
                 } else {
                     put(a, a + s, a + 1, k, k + w, k + 1); put(a + 1, a + s, a + s + 1, k + 1, k + w, k + w + 1)
@@ -168,8 +177,9 @@ final class AlpsGround: @unchecked Sendable {
     }
 
     /// A triangle beside the road: in nine, cut along the verges' edges and joined to them. (Whole, it would stand in front of
-    /// the road's wall on a steep cut, and miss the narrow slots between two legs of the road.) `top`: its corners' true heights.
-    private func stitch(_ m: inout AlpsMesh, _ q: Square, _ base: Float, _ road: AlpsRoad, _ ids: [UInt32], _ top: [Float]) {
+    /// the road's wall on a steep cut, and miss the narrow slots between two legs of the road.) `top`: its corners' heights, by the road the true ones.
+    /// False, and nothing done, where the road is nowhere near enough to matter.
+    private func stitch(_ m: inout AlpsMesh, _ q: Square, _ base: Float, _ road: AlpsRoad, _ ids: [UInt32], _ top: [Float]) -> Bool {
         let n = 3
         /// `lies`: sky, snow and trees.
         struct Point { var p: SIMD3<Float>, n: SIMD3<Float>, lies: SIMD3<Float>, gap: Float }
@@ -180,13 +190,16 @@ final class AlpsGround: @unchecked Sendable {
         func between(_ a: Point, _ b: Point, _ t: Float) -> Point {
             Point(p: a.p + (b.p - a.p) * t, n: a.n + (b.n - a.n) * t, lies: a.lies + (b.lies - a.lies) * t, gap: 1)
         }
+        var moved = false
         /// The point on the land there, or nearer the verge at the verge's own height.
         func settled(_ a: Point) -> Point {
             var a = a
             if let e = road.rim(q.x0 + a.p.x, q.z0 + a.p.z) {
                 a.gap = e.gap
-                a.p.y = e.y + (a.p.y - e.y) * smoothstepF(0, 0.95, e.gap)
+                // (At first it keeps to the strip's height: there it still lies under it.)
+                if e.gap < 0.95 { a.p.y = e.y + (a.p.y - e.y) * smoothstepF(0.2, 0.95, e.gap); moved = true }
             }
+            if let most = road.underBridge(q.x0 + a.p.x, q.z0 + a.p.z), a.p.y > most { a.p.y = most; moved = true }
             return a
         }
         var grid: [[Point]] = []
@@ -194,22 +207,32 @@ final class AlpsGround: @unchecked Sendable {
             let t = Float(r) / Float(n), a = between(corners[0], corners[1], t), b = between(corners[0], corners[2], t)
             grid.append((0...r).map { settled(r == 0 ? corners[0] : between(a, b, Float($0) / Float(r))) })
         }
+        guard moved else { return false }
         func put(_ a: Point) -> UInt32 { m.put(a.p - SIMD3(0, base, 0), simd_normalize(a.n), SIMD2(a.lies.x, a.lies.y), SIMD2(a.lies.z, 0)) }
-        func cut(_ c: [Point]) {
-            if c.allSatisfy({ $0.gap < 0 }) { return }
-            var ring: [UInt32] = []
-            for e in 0..<3 {
-                let u = c[e], v = c[(e + 1) % 3]
-                if u.gap >= 0 { ring.append(put(u)) }
-                guard (u.gap >= 0) != (v.gap >= 0) else { continue }
-                var on = u.gap >= 0 ? u : v, off = u.gap >= 0 ? v : u
-                for _ in 0..<5 {
-                    let mid = settled(between(on, off, 0.5))
-                    if mid.gap >= 0 { on = mid } else { off = mid }
-                }
-                ring.append(put(on))
+        /// Between a point on the land and one that isn't: the last that is.
+        func last(_ a: Point, _ b: Point) -> Point {
+            var on = a, off = b
+            for _ in 0..<5 {
+                let mid = settled(between(on, off, 0.5))
+                if mid.gap >= 0 { on = mid } else { off = mid }
             }
-            if ring.count > 2 { for e in 2..<ring.count { m.tri(ring[0], ring[e - 1], ring[e]) } }
+            return on
+        }
+        func cut(_ all: [Point]) {
+            guard let s = all.firstIndex(where: { $0.gap >= 0 }) else { return }
+            // (From a corner on the land: out of it over one side, and back in over another.)
+            let c = [all[s], all[(s + 1) % 3], all[(s + 2) % 3]]
+            guard let out = (0..<3).first(where: { c[$0].gap >= 0 && c[($0 + 1) % 3].gap < 0 }) else { return m.tri(put(c[0]), put(c[1]), put(c[2])) }
+            let off = c.filter { $0.gap < 0 }, a = last(c[out], off[0]), b = last(c[(out + 1 + off.count) % 3], off[off.count - 1])
+            var edge = [a, b]
+            // A corner of the land between the two, as in the middle of a hairpin.
+            let mid = settled(between(a, b, 0.5))
+            if mid.gap > 0.1 { edge.insert(last(mid, off.count == 1 ? off[0] : between(off[0], off[1], 0.5)), at: 1) }
+            let rim = edge.map(put), ring = c[...out].map(put) + rim + c[(out + 1)...].filter { $0.gap >= 0 }.map(put)
+            for e in 2..<ring.count { m.tri(ring[0], ring[e - 1], ring[e]) }
+            // Where the strip's own edge lies lower, on steep banks and beside bridges, the ground shows instead of the sky.
+            let foot = edge.map { e in var e = e; e.p.y -= 2.5; return put(e) }
+            for e in 1..<edge.count { m.quad(rim[e - 1], foot[e - 1], foot[e], rim[e]) }
         }
         for r in 0..<n {
             for c in 0...r {
@@ -217,5 +240,6 @@ final class AlpsGround: @unchecked Sendable {
                 if c < r { cut([grid[r][c], grid[r + 1][c + 1], grid[r][c + 1]]) }
             }
         }
+        return true
     }
 }

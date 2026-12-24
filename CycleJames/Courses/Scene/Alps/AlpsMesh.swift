@@ -39,6 +39,17 @@ struct AlpsMesh {
         return UInt32(count - 1)
     }
 
+    /// A point it has already, once more and so far off.
+    @discardableResult
+    mutating func again(_ k: UInt32, by d: SIMD3<Float>) -> UInt32 {
+        let o = Int(k) * stride, p = SIMD3(v[o], v[o + 1], v[o + 2]) + d
+        v.append(p.x); v.append(p.y); v.append(p.z)
+        for q in 3..<stride { v.append(v[o + q]) }
+        lo = simd_min(lo, p); hi = simd_max(hi, p)
+        count += 1
+        return UInt32(count - 1)
+    }
+
     mutating func tri(_ a: UInt32, _ b: UInt32, _ c: UInt32) { i.append(a); i.append(b); i.append(c) }
     /// a-b-c-d counter-clockwise from the front.
     mutating func quad(_ a: UInt32, _ b: UInt32, _ c: UInt32, _ d: UInt32) { tri(a, b, c); tri(a, c, d) }

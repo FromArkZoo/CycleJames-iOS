@@ -618,11 +618,11 @@ class House:
         w = self.world(p)
         return R.sample(self.dtm, w[..., 0], w[..., 1]) - self.zg
 
-    def blocked(self, p, own=None):
+    def blocked(self, p, own=None, others=True):
         """Which points (local) lie in another building or another wing of this one, as high as `y`."""
         w = self.world(np.atleast_2d(p))
         hit = np.zeros(len(w), bool)
-        for ring in self.others:
+        for ring in self.others if others else ():
             hit |= inside(ring, w)
         for roof in self.wings:
             if roof is not own:
@@ -764,7 +764,7 @@ class House:
         t, q = np.array([r.t[0], -r.t[1]]), np.array([r.q[0], -r.q[1]])
         c = self.local(r.c)
         sides = [(t, r.la, r.lb, True), (-t, r.la, r.lb, True), (q, r.lb, r.la, False), (-q, r.lb, r.la, False)]
-        faces = []
+        faces, shared = [], []
         for n, d, half, end in sides:
             a = c + n * d - np.array([n[1], -n[0]]) * half
             top, gable, first = roof.eave, None, 0.
@@ -780,16 +780,22 @@ class House:
             f.roofed, f.end = roof, end
             # Along its foot, half a metre out: is anything there already?
             u = np.linspace(.15, 2 * half - .15, max(4, int(half * 2 / .5)))
-            f.shut = self.blocked(np.array([f.at(v, .5, .12) for v in u]), own=roof)
+            out = np.array([f.at(v, .5, .12) for v in u])
+            f.shut = self.blocked(out, own=roof)
             f.u = u
             if f.shut.all() and (gable is None or not any(w.eave + .3 < roof.ridge for w in self.wings if w is not roof)):
                 if all(w.eave >= top - .4 for w in self.wings if w is not roof):
+                    # (The house next door may be the lower one: without this wall one would look in over its roof.)
+                    if not self.blocked(out, own=roof, others=False).all():
+                        shared.append(f)
                     continue
             faces.append(f)
         self.balconies(roof, faces)
         door = self.front(faces) if k == 0 else None
         for f in faces:
             f.build(self.bays(f, roof, door is f))
+        for f in shared:
+            f.build([])
         for f in faces:
             f.door = f is door
         if self.sign is not None and k == 0:
@@ -1647,14 +1653,17 @@ def step_buildings(log):
     mids = np.array([ring.mean(0) for ring, _, _ in prints])
     size = np.array([np.hypot(*(ring - m).T).max() for (ring, _, _), m in zip(prints, mids)])
     tiles, listed, names, count, sums = {}, [], [], 0, np.zeros(4, int)
+    nears = [float(clr(ring[:, 0], ring[:, 1])[0].min()) for ring, _, _ in prints]
+    drawn = [0.3 <= near <= REACH_M and area >= 8 and tags.get("building") != "roof" for near, (_, tags, area) in zip(nears, prints)]
     for q, (ring, tags, area) in enumerate(prints):
-        near = float(clr(ring[:, 0], ring[:, 1])[0].min())
-        if near > REACH_M or near < 0.3 or area < 8 or tags.get("building") == "roof":
+        near = nears[q]
+        if not drawn[q]:
             continue
         g = R.sample(heights[0], ring[:, 0], ring[:, 1])
         zg, low = float(np.percentile(g, 70)), float(g.min()) - 0.6
         d = np.hypot(*(mids - mids[q]).T) - size
-        others = [prints[k][0] for k in np.flatnonzero(d < size[q] + 3) if k != q]
+        # (Only what stands there in the app hides a wall.)
+        others = [prints[k][0] for k in np.flatnonzero(d < size[q] + 3) if k != q and drawn[k]]
         h = House(7 * q + 3, ring, tags, area, zg, low, heights, others, clr, near)
         if near < SIGN_M and tags.get("tourism") in ("hotel", "guest_house") and "name" in tags and len(names) < 32:
             words = tags["name"].split(" - ")[0]

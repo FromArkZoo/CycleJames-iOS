@@ -116,7 +116,9 @@ final class AlpsPlanter: @unchecked Sendable {
         lock.lock()
         if let c = cache[t] { lock.unlock(); return c }
         lock.unlock()
-        let list = map.trees(t)
+        var list = map.trees(t)
+        // (The woods were planted with only the ridden road in mind.)
+        if road.unriddenTiles.contains(t) { list.removeAll { (road.rim(t.x0 + $0.x, t.z0 + $0.z)?.gap ?? 2) < 1 } }
         lock.lock()
         if cache[t] == nil { cache[t] = list; order.append(t) }
         while order.count > 30 { cache[order.removeFirst()] = nil }
@@ -179,7 +181,7 @@ final class AlpsPlanter: @unchecked Sendable {
     /// Tufts, flowers and boulders beside one stretch of road; positions from `origin`.
     func roadside(_ s0: Int, _ s1: Int, origin: SIMD3<Float>) -> (plants: AlpsMesh, rocks: AlpsMesh) {
         var m = AlpsMesh(channels: 4), rocks = AlpsMesh.built()
-        var r = WorldRandom(seed: UInt64(s0 + 7) &* 2_654_435_761)
+        var r = WorldRandom(seed: UInt64(bitPattern: Int64(s0 + 7)) &* 2_654_435_761)
         let length = Float(s1 - s0), deep: Float = 16
         let alt = road.station(Float(s0)).p.y
         let grown = 1 - smoothstepF(2150, 2440, alt)
@@ -189,7 +191,7 @@ final class AlpsPlanter: @unchecked Sendable {
             // A place beside the road, its ground and colour; nil where it isn't open ground.
             func place(_ s: Float, _ d: Float) -> (p: SIMD3<Float>, colour: SIMD3<Float>)? {
                 let c = road.station(s), e = road.side(Int(s), right: right)
-                guard road.corridor.structure[min(max(Int(s), 0), road.count - 1)] == 0 else { return nil }
+                guard road.corridor.structure(Int(s)) == 0 else { return nil }
                 if d < 1.2, e.foot < -0.3 || e.bank > 0.4 { return nil }
                 var p = c.p + c.right * (sg * (c.half + d))
                 if d <= e.verge {
