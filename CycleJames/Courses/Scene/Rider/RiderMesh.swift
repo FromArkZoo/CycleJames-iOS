@@ -180,6 +180,20 @@ struct RiderMesh {
         }
     }
 
+    /// `annulusX` with a picture on it: a square sheet, its middle on the axle, its edge at `outer`.
+    mutating func discX(slot: Int = 0, x: Float, inner: Float, outer: Float, around: Int, facing: Float) {
+        let n = SIMD3<Float>(facing, 0, 0), first = UInt32(positions.count)
+        for j in 0...around {
+            let th = 2 * Float.pi * Float(j) / Float(around), d = SIMD2(cos(th), sin(th))
+            for r in [inner, outer] { vertex(SIMD3(x, r * d.x, r * d.y), n, SIMD2(repeating: 0.5) + d * (r / outer * 0.5)) }
+        }
+        for j in 0..<UInt32(around) {
+            let a = first + j * 2
+            triangle(slot, a, a + 1, a + 3, facing: n)
+            triangle(slot, a, a + 3, a + 2, facing: n)
+        }
+    }
+
     /// Flat annulus in the plane `x = x`, front face toward `facing` (±1).
     mutating func annulusX(slot: Int = 0, x: Float, inner: Float, outer: Float, around: Int, facing: Float, uv: SIMD2<Float> = SIMD2(0.5, 0.5)) {
         let n = SIMD3<Float>(facing, 0, 0)

@@ -26,6 +26,10 @@ enum AlpsWeather {
     /// The blue sky's light, and the white light of cloud and snow that takes over from it.
     static func skyLight(_ alt: Float) -> Float { mix(1, 0.30, storm(alt)) }
     static func cloudLight(_ alt: Float) -> Float { storm(alt) }
+    /// Where the rider puts his jacket on, metres along the route: just past
+    /// Franzenshöhe (2,223 m), in the first flakes, on 140 m of straight road
+    /// (he has both hands off the bars for it).
+    static let jacketAt = 18_365.0
     /// Falling snow, 0-1.
     static func snowfall(_ alt: Float) -> Float { smoothstepF(2080, 2520, alt) }
     /// Depth of the ploughed banks beside the road, metres.

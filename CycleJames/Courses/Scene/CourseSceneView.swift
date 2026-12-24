@@ -77,7 +77,8 @@ struct CourseSceneView: UIViewRepresentable {
                 // The rider (textures, meshes) builds alongside the world, the
                 // camera (its clearance model) after it: about a second between
                 // them that would otherwise stall the main thread at attach.
-                async let riderRig = RiderRig(quality: quality, surfaceNames: bundle.route.surfaceNames)
+                async let riderRig = RiderRig(quality: quality, surfaceNames: bundle.route.surfaceNames,
+                                              jacketAt: bundle.course.alps == nil ? nil : AlpsWeather.jacketAt)
                 let world = try await CourseWorldBuilder.build(bundle: bundle, quality: quality, startS: startS) { p, label in
                     Task { @MainActor in onProgress(p, label) }
                 }
