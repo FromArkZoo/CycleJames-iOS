@@ -61,6 +61,36 @@ if needed. To remove: `xcrun simctl status_bar booted clear`.
 App Store Connect → My Apps → CycleJames → 1.0 Prepare for Submission →
 Screenshots → iPhone 6.9" Display → drag in the five files in order.
 
+## 1.4.0: the Stelvio set
+
+`1.4.0/` holds the ten for the version with the Passo dello Stelvio and the
+new rider, captured on 24 December 2026 and uploaded to the same slot as the
+1.3.0 set. `1.4.0/overview.jpg` shows all ten, `1.4.0/store_text.md` has the
+store text. Same recipe as 1.3.0 below; every ride used `-courseRideCamera
+chase -courseQuality high -cyclejames_graphicsQuality high`.
+
+| Shot | Arguments | At |
+|---|---|---|
+| `01_stelvio_hairpin` | `-courseRideDemo stelvio -courseRideStartS 12470 -courseRideWatts 270 -screenshotCoursePB 5820` | 14 s |
+| `02_stelvio_snow_line` | the same from 16450 | 9 s |
+| `03_stelvio_storm` | the same from 23900 | 9 s |
+| `04_stelvio_profile` | `-screenshotCourse stelvio` | page |
+| `05_poggio_hairpin` | `-courseRideDemo poggio -courseRideStartS 1630 -courseRideWatts 260 -screenshotCoursePB 668` | 14 s |
+| `06_koppenberg_19_percent` | `-courseRideDemo koppenberg -courseRideStartS 545 -courseRideWatts 320 -screenshotCoursePB 227.4` | 17 s |
+| `07_climbs_list` | `-screenshotCourses` | page |
+| `08_workouts` | no arguments | page |
+| `09_workout_detail`, `10_calendar` | copies from 1.3.0, without their alpha channel | |
+
+A Stelvio ride started part-way up jumps there once its world is shown, so
+the scenery needs some seconds to catch up: not before 9 s. Compare two
+shots of a ride: if the road is the same in both, the 3D view stands still.
+
+The header and the search image are one frame, at 7 s, of
+`-coursePreview stelvio -courseStartS 12540 -courseSpeedKph 14 -courseCamera
+broadcast -courseQuality high -courseLandscape`, turned upright: the header
+is 2868x1229 at (0, 91), scaled up 1.34 times, and the search image 1980x1320
+at (445, 0). The header's lowest bit is rounded off to stay under 10 MB.
+
 ## 1.3.0: the 3D climbs set
 
 `1.3.0/` holds a set of ten for the first version with the 3D climbs,

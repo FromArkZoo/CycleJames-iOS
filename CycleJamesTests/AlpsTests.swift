@@ -1,4 +1,5 @@
 import Metal
+import os
 import SceneKit
 import simd
 import XCTest
@@ -625,6 +626,73 @@ final class AlpsTests: XCTestCase {
             g.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
             XCTAssertLessThan(px[0], 20, "the material it was built with is back")
             part.removeFromParentNode()
+        }
+    }
+
+    /// A rider who comes back to the app is further up the road than the last picture (with a trainer the ride goes on in the
+    /// background). The world must catch up between frames: a frame that waits for the threads that build it never ends, since
+    /// SceneKit holds the scene while it draws, and they need it to hand over what they made.
+    func test_comingBackFurtherUpDoesNotStopThePicture() async throws {
+        final class Ride: NSObject, SCNSceneRendererDelegate, @unchecked Sendable {
+            let world: CourseWorld, eye = SCNNode()
+            private let lock = NSLock()
+            private var _s = 1000.0, _frames = 0
+            var s: Double { get { lock.withLock { _s } } set { lock.withLock { _s = newValue } } }
+            var frames: Int { lock.withLock { _frames } }
+            init(_ world: CourseWorld) { self.world = world; super.init(); place() }
+            static func spot(_ world: CourseWorld, _ s: Double) -> SIMD3<Float> {
+                let c = world.route.pose(at: s, lateral: 0).transform.columns.3
+                return SIMD3(c.x, c.y, c.z)
+            }
+            func place() { eye.simdPosition = Self.spot(world, s) + SIMD3(0, 2, 0) }
+            func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+                place()
+                world.onFrame(eye.simdWorldPosition, eye.simdWorldFront, time)
+                lock.withLock { _frames += 1 }
+            }
+        }
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+        let world = try await CourseWorldBuilder.build(bundle: try CourseBundle.load(id: "stelvio"), quality: .battery, startS: 1000) { _, _ in }
+        let ride = Ride(world), renderer = SCNRenderer(device: device, options: nil)
+        ride.eye.camera = SCNCamera()
+        world.scene.rootNode.addChildNode(ride.eye)
+        renderer.scene = world.scene; renderer.pointOfView = ride.eye; renderer.delegate = ride
+        nonisolated(unsafe) let drawing = renderer
+        let riding = OSAllocatedUnfairLock(initialState: true)
+        defer { riding.withLock { $0 = false } }
+        Thread.detachNewThread {
+            var t = 0.0
+            while riding.withLock({ $0 }) {
+                autoreleasepool { _ = drawing.snapshot(atTime: t, with: CGSize(width: 48, height: 96), antialiasingMode: .none) }
+                t += 1.0 / 60
+            }
+        }
+        func waitFor(_ seconds: Double, _ done: () -> Bool) async throws -> Bool {
+            let end = CACurrentMediaTime() + seconds
+            while CACurrentMediaTime() < end { if done() { return true }; try await Task.sleep(for: .milliseconds(50)) }
+            return done()
+        }
+        let streamed = try XCTUnwrap(world.scene.rootNode.childNode(withName: "alps", recursively: false))
+        /// Grass, stones and walls beside the road within a few steps of `p`: built only where the rider is.
+        func dressed(_ p: SIMD3<Float>) -> Bool {
+            streamed.childNodes.contains { n in
+                guard n.name == "roadside" else { return false }
+                let b = n.boundingBox, c = n.simdPosition + SIMD3(Float(b.min.x + b.max.x), 0, Float(b.min.z + b.max.z)) / 2
+                return simd_distance(SIMD2(c.x, c.z), SIMD2(p.x, p.z)) < 25
+            }
+        }
+        let began = try await waitFor(10) { ride.frames > 5 }
+        XCTAssertTrue(began, "nothing is drawn at all")
+        for s in [1700.0, 12_100, 1000] {
+            let there = Ride.spot(world, s)
+            XCTAssertFalse(dressed(there))
+            let before = ride.frames, left = CACurrentMediaTime()
+            ride.s = s
+            let goesOn = try await waitFor(10) { ride.frames > before + 10 }
+            guard goesOn else { return XCTFail("the picture stands still after a jump to \(Int(s)) m") }
+            let built = try await waitFor(40) { dressed(there) }
+            XCTAssertTrue(built, "no roadside at \(Int(s)) m")
+            print(String(format: "note at %.0f m again after %.1f s, %d frames", s, CACurrentMediaTime() - left, ride.frames - before))
         }
     }
 
