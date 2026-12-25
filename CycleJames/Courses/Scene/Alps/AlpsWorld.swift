@@ -59,7 +59,7 @@ enum AlpsWorld {
         #if DEBUG
         AlpsDebugShots.run(scene: scene, road: road, post: CoursePost.technique(),
                            configure: { SkyLighting.configure($0, config: config, look: look) }) { camera, _, _ in
-            streamer.update(camera: camera)
+            streamer.update(camera: camera, waits: true)
             light.update(camera: camera, rider: nil)
         }
         #endif
@@ -254,7 +254,10 @@ final class AlpsStreamer: @unchecked Sendable {
     private var picked: (want: [Part: Float], keep: [Part: Float])?
     private var picking = false
     private let queue = DispatchQueue(label: "alps.streamer", qos: .utility, attributes: .concurrent)
-    private static let workerCount = 2
+    /// Threads that build: few on a ride, or it stutters; more after a jump, until all that is wanted is there.
+    private static let workerCount = 2, hurriedCount = max(2, min(ProcessInfo.processInfo.activeProcessorCount - 2, 6))
+    /// Render thread: the rider is far from where the world was built for, and it is catching up.
+    private var hurried = false
 
     private let marks: [[SIMD2<Float>]]
     private let houseTiles: [AlpsTile]
@@ -469,8 +472,11 @@ final class AlpsStreamer: @unchecked Sendable {
     }
     #endif
 
-    /// Once a frame, on the render thread.
-    func update(camera p: SIMD3<Float>) {
+    /// Once a frame, on the render thread. After a jump (the app comes back from the background, where a ride with a trainer goes
+    /// on) the world is built like any other stretch, only by more hands. A frame must never wait for them: SceneKit holds the
+    /// scene while it draws, and what they make can't be handed over before it lets go (`delivered`), so neither ever ended and
+    /// the picture stood still for the rest of the ride. `waits`: only for debug pictures, which are drawn outside of a frame.
+    func update(camera p: SIMD3<Float>, waits: Bool = false) {
         #if DEBUG
         let began = CACurrentMediaTime()
         if stats { pause(began, p) }
@@ -491,11 +497,13 @@ final class AlpsStreamer: @unchecked Sendable {
         advanceChanges()
         defer { if materials.sun.update(eye: p, casters: allCasters) { materials.placeSun() } }
         if simd_distance(p, lastPick) > 260 {
-            // A jump (a start further up, a debug shot): better one long frame than an empty mountain.
-            lock.lock(); todo = [:]; ready = [:]; picked = nil; lock.unlock()
-            keep = pick(p, slack: 1.2)
-            try? fill(around: p) { _ in }
-            return
+            if waits {
+                lock.lock(); todo = [:]; ready = [:]; picked = nil; lock.unlock()
+                keep = pick(p, slack: 1.2)
+                try? fill(around: p) { _ in }
+                return
+            }
+            hurried = true
         }
         lock.lock()
         let fresh = picked
@@ -505,9 +513,12 @@ final class AlpsStreamer: @unchecked Sendable {
             todo = want.filter { present[$0.key] == nil && ready[$0.key] == nil && !busy.contains($0.key) }
             // Finished parts that the rider has already left behind.
             ready = ready.filter { want[$0.key] != nil }
-            let start = min(Self.workerCount - workers, todo.count)
+            let start = min((hurried ? Self.hurriedCount : Self.workerCount) - workers, todo.count)
             workers += max(start, 0)
-            for _ in 0..<max(start, 0) { queue.async { [weak self] in self?.work() } }
+            // (A hurried one stops when nothing is left to do, like the others.)
+            for _ in 0..<max(start, 0) { queue.async(qos: hurried ? .userInitiated : .utility, flags: .enforceQoS) { [weak self] in self?.work() } }
+        } else if hurried, simd_distance(p, lastPick) <= 260, !picking, todo.isEmpty, busy.isEmpty, ready.isEmpty {
+            hurried = false
         }
         // (Choosing what to build is a few milliseconds' work: not here.)
         if simd_distance(p, lastPick) > 7, !picking {
@@ -526,7 +537,7 @@ final class AlpsStreamer: @unchecked Sendable {
         for (part, node) in done where !part.isBase {
             hang(part, node); used.append(part)
             if part.comes { change(come: [node], go: []) }
-            if used.count == 3 { break }
+            if used.count == (hurried ? 12 : 3) { break }
         }
         // (One change-over of the ground at a time.)
         if !changes.contains(where: { !$0.go.isEmpty }) {
