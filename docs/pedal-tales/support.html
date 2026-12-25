@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Pedal Tales: Support</title>
+<style>
+  /* The game's own colours. Nothing is loaded from anywhere else: no fonts, scripts or pictures. */
+  :root {
+    --ink: #1c172b;
+    --soft: #5a5166;
+    --paper: #faf0d6;
+    --page: #fdf7e6;
+    --mustard: #e6a83b;
+    --link: #8f2f22;
+    --rule: #d9c48f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 40px 16px 64px;
+    background: var(--paper);
+    color: var(--ink);
+    font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  main {
+    max-width: 680px;
+    margin: 0 auto;
+    padding: 32px 36px 36px;
+    background: var(--page);
+    border: 2px solid var(--mustard);
+    border-radius: 14px;
+  }
+  .logo { max-width: 680px; margin: 0 auto 24px; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .logo span { display: flex; gap: 3px; }
+  .logo b {
+    display: block; width: 32px; height: 38px; border-radius: 5px;
+    font: 900 23px/38px ui-serif, "New York", Georgia, serif; text-align: center; color: #fdf7e6;
+  }
+  .logo b:nth-child(odd) { transform: rotate(-2deg); }
+  .logo b:nth-child(even) { transform: rotate(2deg); }
+  .y { background: #e6a83b; } .logo .y { color: var(--ink); }
+  .r { background: #c8452f; } .g { background: #3d7a41; } .b { background: #3a6fb5; } .p { background: #7650a8; }
+  h1, h2 { font-family: ui-serif, "New York", Georgia, serif; line-height: 1.2; text-wrap: balance; }
+  h1 { font-size: 32px; font-weight: 800; margin: 0; }
+  h1 { margin-bottom: 16px; }
+  h2 { font-size: 23px; font-weight: 800; margin: 40px 0 4px; }
+  h3 { font-size: 18px; line-height: 1.35; margin: 22px 0 6px; }
+  p { margin: 0 0 12px; }
+  .short { font-size: 19px; line-height: 1.5; padding-bottom: 20px; border-bottom: 2px dashed var(--rule); }
+  ul, ol { margin: 0 0 12px; padding-left: 22px; }
+  li { margin: 6px 0; }
+  a { color: var(--link); text-underline-offset: 3px; overflow-wrap: anywhere; }
+  a:focus-visible { outline: 3px solid var(--mustard); outline-offset: 3px; border-radius: 3px; }
+  main > :last-child { margin-bottom: 0; }
+  @media (max-width: 480px) {
+    body { padding-top: 24px; }
+    main { padding: 24px 20px; }
+    .logo b { width: 27px; height: 33px; font-size: 20px; line-height: 33px; }
+  }
+</style>
+</head>
+<body>
+<div class="logo" role="img" aria-label="Pedal Tales">
+  <span aria-hidden="true"><b class="y">P</b><b class="r">E</b><b class="g">D</b><b class="b">A</b><b class="p">L</b></span>
+  <span aria-hidden="true"><b class="r">T</b><b class="g">A</b><b class="b">L</b><b class="p">E</b><b class="y">S</b></span>
+</div>
+<main>
+  <h1>Support</h1>
+
+  <p class="short">Need a hand with Pedal Tales? Try the answers below, or email me at <a href="mailto:james.scott.browne@gmail.com">james.scott.browne@gmail.com</a>.</p>
+
+  <h2>Your bike</h2>
+
+  <h3>How do I connect my bike?</h3>
+  <ol>
+    <li>Pedal for a moment to wake the bike up.</li>
+    <li>In the game, tap <strong>Your bike</strong> on the title screen.</li>
+    <li>When your bike appears under <strong>Nearby</strong>, tap <strong>Connect</strong>.</li>
+  </ol>
+  <p>Connect inside the game, not in your iPhone’s Bluetooth settings.</p>
+
+  <h3>Will it work with my bike?</h3>
+  <p>It should if your smart bike or trainer uses the standard Bluetooth connection called FTMS (Fitness Machine Service). Most modern ones do, such as the Wattbike Atom, Wahoo Kickr, Tacx Neo, Saris H3 and Elite Direto. If you’re not sure, your bike’s manual or its maker’s website will say.</p>
+
+  <h3>The game can’t find my bike</h3>
+  <ul>
+    <li>Close any other app that might be using the bike, on any device. Many bikes only connect to one app at a time.</li>
+    <li>If it says <strong>Bluetooth is off</strong>, turn Bluetooth on in your iPhone’s settings.</li>
+    <li>If it says <strong>Bluetooth permission denied</strong>, open your iPhone’s Settings, go to Privacy &amp; Security, then Bluetooth, and turn on Pedal Tales.</li>
+    <li>Turn the bike off and on again, keep pedalling, and tap <strong>Search</strong>.</li>
+  </ul>
+
+  <h3>My bike disconnected during a ride</h3>
+  <p>The game tries to reconnect by itself. If it doesn’t, tap the screen, then <strong>PAUSE</strong>, then <strong>Your bike</strong>, and connect again. You can carry on from where you were.</p>
+
+  <h3>Can I play without a smart bike?</h3>
+  <p>Yes, the whole story. Tap <strong>START</strong>, then tap the screen to bring up the <strong>virtual rider</strong>. Turn on <strong>AUTO</strong> and it rides for you, or set the power and cadence yourself with − and +.</p>
+
+  <h2>Riding</h2>
+
+  <h3>It’s too hard, or too easy</h3>
+  <p>Open <strong>Settings</strong> and change your <strong>FTP</strong>. That’s the most power, in watts, you could hold for about an hour, and every target in the game is worked out from it. It’s 200 W until you change it. If you don’t know yours, start low and raise it when the rides feel too easy.</p>
+  <p>You can also change <strong>Difficulty</strong>, from 80% to 120%, which moves every target up or down.</p>
+
+  <h3>The resistance doesn’t feel right</h3>
+  <p>In <strong>Settings</strong>, under <strong>Trainer</strong>, there are three choices:</p>
+  <ul>
+    <li><strong>Story slopes:</strong> the resistance follows the story, and you use your gears to reach each target.</li>
+    <li><strong>ERG:</strong> the trainer holds each target for you. Just keep pedalling.</li>
+    <li><strong>Off:</strong> the game leaves the resistance alone, and you set it on the bike.</li>
+  </ul>
+  <p>If your bike doesn’t let apps change its resistance, choose <strong>Off</strong>.</p>
+
+  <h2>Sound, saving and stages</h2>
+
+  <h3>I can’t hear anything</h3>
+  <p>Turn up your iPhone’s volume, and check the sound isn’t going to headphones or a speaker. Then look in <strong>Settings</strong>, under <strong>Sound and words</strong>: the narrator, the characters and the music each have their own volume.</p>
+
+  <h3>How do I save my place?</h3>
+  <p>Tap the screen, then <strong>PAUSE</strong>, then <strong>Save here</strong>. Next time, tap <strong>CONTINUE</strong> on the title screen, and the story picks up at the start of that scene.</p>
+  <p>Leaving the app pauses your ride but doesn’t save your place, so save before you go.</p>
+
+  <h3>Why are some stages locked?</h3>
+  <p>Each stage unlocks when you’ve ridden through it in the story. After that you can ride it again whenever you like.</p>
+
+  <h3>Where are my past rides?</h3>
+  <p>In <strong>Settings</strong>, under <strong>Your rides</strong>. It shows rides of a minute or more on a connected bike, not ones with the virtual rider. Your scores are under <strong>History</strong> on the title screen.</p>
+
+  <h3>How do I delete my rides and scores?</h3>
+  <p>Delete the game from your iPhone. The <a href="privacy.html">privacy policy</a> explains what’s kept, and what happens with backups.</p>
+
+  <h2>What you need</h2>
+  <p>An iPhone with iOS 17 or later. The game is played with the phone on its side.</p>
+
+  <h2>Still stuck?</h2>
+  <p>Email <a href="mailto:james.scott.browne@gmail.com">james.scott.browne@gmail.com</a> and tell me:</p>
+  <ul>
+    <li>which iPhone you have, and its iOS version</li>
+    <li>the make and model of your bike or trainer</li>
+    <li>what happened, and where you were in the story.</li>
+  </ul>
+</main>
+</body>
+</html>
